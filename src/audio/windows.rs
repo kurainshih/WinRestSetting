@@ -6,7 +6,7 @@ use std::os::windows::ffi::OsStringExt;
 use std::path::Path;
 use std::sync::Once;
 use windows::Win32::Foundation::CloseHandle;
-use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
     IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
     ISimpleAudioVolume, MMDeviceEnumerator, eConsole, eRender,
@@ -99,7 +99,10 @@ fn process_name(pid: u32) -> String {
     }
 }
 
-fn find_session_volume(id: &str) -> AudioResult<ISimpleAudioVolume> {
+/// 依 process id 找工作階段的 `IAudioSessionControl`（id 就是 pid 字串）。
+fn find_session_control(
+    id: &str,
+) -> AudioResult<windows::Win32::Media::Audio::IAudioSessionControl> {
     let pid: u32 = id
         .parse()
         .map_err(|_| AudioError(format!("無效的工作階段 id：{id}")))?;
@@ -130,14 +133,19 @@ fn find_session_volume(id: &str) -> AudioResult<ISimpleAudioVolume> {
         };
         let session_pid = unsafe { control2.GetProcessId().unwrap_or(u32::MAX) };
         if session_pid == pid {
-            return control
-                .cast::<ISimpleAudioVolume>()
-                .map_err(|e| AudioError(format!("取得工作階段音量介面失敗：{e}")));
+            return Ok(control);
         }
     }
     Err(AudioError(format!(
         "找不到 process id 為 {pid} 的音訊工作階段"
     )))
+}
+
+fn find_session_volume(id: &str) -> AudioResult<ISimpleAudioVolume> {
+    let control = find_session_control(id)?;
+    control
+        .cast::<ISimpleAudioVolume>()
+        .map_err(|e| AudioError(format!("取得工作階段音量介面失敗：{e}")))
 }
 
 impl AudioController for WindowsAudioController {
@@ -259,5 +267,18 @@ impl AudioController for WindowsAudioController {
                 .SetMute(muted, std::ptr::null())
                 .map_err(|e| AudioError(format!("設定工作階段靜音失敗：{e}")))
         }
+    }
+
+    fn session_peak(&self, id: &str) -> AudioResult<f32> {
+        let control = find_session_control(id)?;
+        let meter = control
+            .cast::<IAudioMeterInformation>()
+            .map_err(|e| AudioError(format!("取得工作階段音量表失敗：{e}")))?;
+        let peak = unsafe {
+            meter
+                .GetPeakValue()
+                .map_err(|e| AudioError(format!("讀取工作階段峰值失敗：{e}")))?
+        };
+        Ok(peak.clamp(0.0, 1.0))
     }
 }
