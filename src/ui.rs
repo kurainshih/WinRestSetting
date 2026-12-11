@@ -13,9 +13,13 @@
 //! 這比在 render 時猜軌道 bounds 可靠，因為 GPUI 的元素 bounds 只在
 //! paint 階段才知道，view 層拿不到。
 
+use std::sync::mpsc;
+
 use crate::audio::{self, AudioSession, MasterVolume};
 use crate::display::{self, BrightnessSource, Monitor};
 use crate::settings::{self, Settings};
+use crate::startup;
+use crate::tray::TrayRequest;
 use gpui::{
     Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Stateful,
     Window, div, prelude::*, px, relative, rgb,
@@ -64,6 +68,8 @@ pub struct WinRestApp {
     status: String,
     settings: Settings,
     drag: Option<DragTarget>,
+    tray_tx: Option<mpsc::Sender<TrayRequest>>,
+    startup_enabled: bool,
 }
 
 fn step_button(label: &str) -> Div {
@@ -77,7 +83,7 @@ fn step_button(label: &str) -> Div {
 }
 
 impl WinRestApp {
-    pub fn new() -> Self {
+    pub fn new(tray_tx: Option<mpsc::Sender<TrayRequest>>) -> Self {
         let mut app = Self {
             tab: Tab::Volume,
             master: None,
@@ -86,6 +92,8 @@ impl WinRestApp {
             status: String::new(),
             settings: settings::load(),
             drag: None,
+            tray_tx,
+            startup_enabled: startup::is_enabled(),
         };
         app.refresh();
         if cfg!(windows) {
@@ -96,7 +104,7 @@ impl WinRestApp {
         app
     }
 
-    fn refresh(&mut self) {
+    pub fn refresh(&mut self) {
         let audio = audio::controller();
         match audio.master() {
             Ok(master) => self.master = Some(master),
@@ -118,6 +126,14 @@ impl WinRestApp {
                 self.monitors.len()
             );
         }
+    }
+
+    pub fn set_startup_enabled(&mut self, enabled: bool) {
+        self.startup_enabled = enabled;
+    }
+
+    pub fn set_status(&mut self, message: String) {
+        self.status = message;
     }
 
     /// 啟動時套用上次的設定。程式沒在跑的工作階段直接跳過（不算失敗），
@@ -381,6 +397,36 @@ impl WinRestApp {
             )
     }
 
+    fn toggle_startup(&mut self) {
+        let enabled = !self.startup_enabled;
+        match startup::set_enabled(enabled) {
+            Ok(()) => {
+                self.startup_enabled = enabled;
+                if let Some(tx) = &self.tray_tx {
+                    let _ = tx.send(TrayRequest::SyncStartupCheckbox(enabled));
+                }
+                self.status = if enabled {
+                    "已啟用開機啟動。".to_string()
+                } else {
+                    "已停用開機啟動。".to_string()
+                };
+            }
+            Err(e) => self.status = e,
+        }
+    }
+
+    fn hide_to_tray(&mut self) {
+        #[cfg(windows)]
+        {
+            crate::tray::hide_main_window();
+            self.status = "已隱藏到系統匣。點一下匣圖示可再顯示主視窗。".to_string();
+        }
+        #[cfg(not(windows))]
+        {
+            self.status = "系統匣僅支援 Windows。".to_string();
+        }
+    }
+
     fn render_header(&self, cx: &mut Context<Self>) -> Div {
         let volume_active = self.tab == Tab::Volume;
         let display_active = self.tab == Tab::Display;
@@ -437,6 +483,42 @@ impl WinRestApp {
                         cx.notify();
                     }))
                     .child("重新整理".to_string()),
+            )
+            .child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgb(if self.startup_enabled {
+                        0x4f8cff
+                    } else {
+                        0x2e2e38
+                    }))
+                    .text_color(rgb(0xffffff))
+                    .id("startup-toggle")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_startup();
+                        cx.notify();
+                    }))
+                    .child(if self.startup_enabled {
+                        "開機啟動 ✓".to_string()
+                    } else {
+                        "開機啟動".to_string()
+                    }),
+            )
+            .child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgb(0x2e2e38))
+                    .text_color(rgb(0xe8e8ea))
+                    .id("hide-to-tray")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.hide_to_tray();
+                        cx.notify();
+                    }))
+                    .child("隱藏到系統匣".to_string()),
             )
     }
 
@@ -583,7 +665,15 @@ impl WinRestApp {
                     .child("目前沒有正在發聲的程式。播放音樂或影片後按「重新整理」。".to_string()),
             );
         }
-        column
+        column.child(
+            div()
+                .text_sm()
+                .text_color(rgb(0x9a9aa3))
+                .child(
+                    "全域快捷鍵：Ctrl+Alt+↑/↓ 音量 · Ctrl+Alt+M 靜音 ·                     Ctrl+Alt+Shift+↑/↓ 亮度（僅 Windows）。"
+                        .to_string(),
+                ),
+        )
     }
 
     fn render_display_tab(&self, cx: &mut Context<Self>) -> Div {
