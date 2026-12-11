@@ -1,1 +1,123 @@
-IyBXaW5SZXN0U2V0dGluZwoK57SUIFJ1c3Qg55qEIFdpbmRvd3Mg6Kit5a6a5bel5YW377ya6YCQ56iL5byP6Z+z6YeP44CB6YCQ6J6i5bmV5Lqu5bqm77yM5Yqg5LiK57O757Wx5pyA5L2z5YyW77yP6Ieq6KiC6ZaL6Zec44CCCgotICoq6Z+z6YePKirvvJrpgJDnqIvlvI/pn7Pph4/oiIfkuLvpn7Pph4/vvIzlj4PogIMgW0VhclRydW1wZXRdKGh0dHBzOi8vZ2l0aHViLmNvbS9GaWxlLU5ldy1Qcm9qZWN0L0VhclRydW1wZXQp77yM55SoIFdpbmRvd3MgQ29yZSBBdWRpbyBBUEnvvIhgSUF1ZGlvU2Vzc2lvbk1hbmFnZXIyYCAvIGBJU2ltcGxlQXVkaW9Wb2x1bWVgIC8gYElBdWRpb0VuZHBvaW50Vm9sdW1lYO+8ieaVtOWAi+S7pSBSdXN0IOmHjeWvq+OAggotICoq6J6i5bmVKirvvJrpgJDonqLluZXkuq7luqbvvIzlj4PogIMgW1R3aW5rbGUgVHJheV0oaHR0cHM6Ly9naXRodWIuY29tL3hhbmRlcmZyYW5nb3MvdHdpbmtsZS10cmF5Ke+8jOWkluaOpeieouW5leeUqCBEREMvQ0nvvIhWQ1AgYDB4MTBg77yJ77yM562G6Zu75YWn5bu66J6i5bmV55SoIFdNSe+8iGBXbWlNb25pdG9yQnJpZ2h0bmVzc2AgLyBgV21pU2V0QnJpZ2h0bmVzc2DvvInvvIzmlbTlgIvku6UgUnVzdCDph43lr6vjgIIKLSAqKlVJKirvvJpbR1BVSSAwLjNdKGh0dHBzOi8vZ2l0aHViLmNvbS96ZWQtaW5kdXN0cmllcy9ncHVpKe+8iFplZCDnmoQgVUkg5qGG5p6277yMMjAyNi0xMi0wOSDnjajnq4vnmbzniYjvvIxXaW5kb3dzIOWIl+eCuiBmaXJzdC1jbGFzc++8ieOAggotICoq57O757Wx5YyjKirvvJrpl5zplonkuLvoppbnqpflvoznqIvlvI/luLjpp5Dns7vntbHljKPvvIzpu57ljKPlnJbnpLrmiJblj7PpjbXpgbjllq7mk43kvZzvvJvmlK/mj7TplovmqZ/llZ/li5XvvIhIS0NVIFJ1biDnmbvpjITmqZ/norzvvInoiIflhajln5/lv6vmjbfpjbXvvIhDdHJsK0FsdCvihpEv4oaTIOmfs+mHj+OAgUN0cmwrQWx0K00g6Z2c6Z+z44CBQ3RybCtBbHQrU2hpZnQr4oaRL+KGkyDkuq7luqbvvInjgIIKLSAqKue0sOmDqOioreWumioq77ya44CM6Kit5a6a44CN5YiG6aCB5Y+v6Kq/6YCQ56iL5byP6aCQ6Kit6Z+z6YeP77yP6Z2c6Z+z77yP5q2l6YCy44CB6YCQ6J6i5bmV5Lqu5bqm5LiK5LiL6ZmQ77yP5q2l6YCy77yb5pSv5o+06Z+z6YeP5q2j6KaP5YyW77yI5L6d5bOw5YC86Ieq5YuV5b6u6Kq/77yJ6IiH5Lqu5bqm5o6S56iL77yI5L6d5pmC6ZaT6Ieq5YuV6Kq/5pqX77yM5pSv5o+06Leo5aSc77yJ44CCCi0gKirmnIDkvbPljJbvvI/oh6roqIIqKu+8muOAjOacgOS9s+WMluOAjeWIhumggeaUtumMhOWPg+iAgyBbb3B0aW1pemVyRHVja10oaHR0cHM6Ly9naXRodWIuY29tL2l0c2ZhdGR1Y2svb3B0aW1pemVyRHVjaykg55qE57O757Wx6Kit5a6a77yM5YWo6YOo5LulIFJ1c3Qg6YeN5a+r77ya6Ieq6KiCIDQ3IOmghe+8iOahjOmdouOAgeWWnOWlveioreWumuOAgemBiuaIsuOAgeezu+e1seWKn+iDve+8ie+8i+acgOS9s+WMliA2NyDpoIXvvIhBSeOAgemaseengeOAgeaViOiDveOAgembu+a6kOOAgemhr+ekuuWNoeOAgeiHg+iFq+i7n+mrlOetie+8jFNhZmXvvI9Nb2RlcmF0Ze+8j1Jpc2t5IOS4iee0mu+8ie+8m+S4gOasoeaAp+Wll+eUqO+8jOesrOS4gOasoeWll+eUqOWJjeacg+WCmeS7veiIiuWAvOWIsCBgcmV2ZXJ0Lmpzb25g77yM5Y+v5LiA6Y216YKE5Y6f77yb6ZyA566h55CG5ZOh5qyK6ZmQ55qE6aCF55uu6LWwIFVBQyDmj5DmrIrjgILlrozmlbTlsI3nhafmuIXllq7oiIfliIbmibnoqIjnlavoposgW2RvY3Mvb3B0aW1pemVyLXBsYW4ubWRdKGRvY3Mvb3B0aW1pemVyLXBsYW4ubWQp44CCCgo+IOazqOaEj++8mkdQVUkg5LuN5pivIHByZS0xLjDvvIxBUEkg5Y+v6IO95Zyo54mI5pys6ZaTIGJyZWFraW5nIGNoYW5nZeOAguacrOWwiOahiOmHmOmBuCBgZ3B1aSA9IDAuMy4wYOOAggoKIyMg6ZyA5rGCCgotIFdpbmRvd3MgMTAgLyAxMe+8iHg2NO+8iQotIFJ1c3Qg5pyA5pawIHN0YWJsZe+8iOacrOWwiOahiOS7pSBSdXN0IDEuMTAwIOmWi+eZvO+8jGBlZGl0aW9uID0gIjIwMjQiYO+8iQoKIyMg5Z+36KGMCgpgYGBwb3dlcnNoZWxsCmNhcmdvIHJ1biAtLXJlbGVhc2UKYGBgCgrnrKzkuIDmrKHllZ/li5XmnIPplovkuIDlgIsgNzYww5c2MDAg55qE6KaW56qX77yM5Zub5YCL5YiG6aCB77yaCgp8IOWIhumggSB8IOWKn+iDvSB8CnwgLS0tIHwgLS0tIHwKfCDpn7Pph48gfCDkuLvpn7Pph4/jgIHpgJDnqIvlvI/pn7Pph4/jgIHpnZzpn7PliIfmj5vvvJvmi5bmm7Pmu5Hmob/oqr/mlbTvvIziiJIgLyDvvIsg5LulIDUlIOW+ruiqvyB8Cnwg6J6i5bmV5Lqu5bqmIHwg6YCQ6J6i5bmV5Lqu5bqm77yb5ouW5puz5ruR5qG/6Kq/5pW077yM4oiSIC8g77yLIOS7pSA1JSDlvq7oqr8gfAp8IOioreWumiB8IOmAkOeoi+W8j++8j+mAkOieouW5lee0sOmDqOioreWumuOAgemfs+mHj+ato+imj+WMluOAgeS6ruW6puaOkueoiyB8Cnwg5pyA5L2z5YyWIHwg6Ieq6KiCIDQ3IOmghe+8i+acgOS9s+WMliA2NyDpoIXvvJvplovpl5zpu57kuIDkuIvliIfmj5vvvIzkuIvmi4npu57kuIDkuIvmj5vkuIvkuIDlgIvpgbjpoIUgfAoK6Kit5a6a5pyD5a2Y5ZyoIGAlQVBQREFUQSVcV2luUmVzdFNldHRpbmdcc2V0dGluZ3MuanNvbmDvvIzllZ/li5XmmYLmnIPoh6rli5XlpZfnlKjkuIrmrKHnmoTpn7Pph4/oiIfkuq7luqbjgIIKCumXnOmWieS4u+imlueql+S4jeacg+e1kOadn+eoi+W8j++8jOeoi+W8j+acg+W4uOmnkOWcqOezu+e1seWMo++8m+m7nuS4gOS4i+WMo+WcluekuuWPr+WGjemhr+ekuuS4u+imlueql++8jOWPs+mNtemBuOWWruaciemfs+mHj++8j+S6ruW6pu+8j+mdnOmfs++8j+mWi+apn+WVn+WLle+8j+mboumWi+OAguimgeWujOWFqOe1kOadn+iri+eUqOWMo+mBuOWWruOAjOmboumWi+OAjeOAggoKIyMg5p625qeLCgpgYGAKc3JjLwrilJzilIDilIAgbWFpbi5ycyAgICAgICAgICAgICMgR1BVSSDpgLLlhaXpu57vvJrplovnqpfjgIHmjpsgUm9vdFZpZXcK4pSc4pSA4pSAIHVpLnJzICAgICAgICAgICAgICAjIEdQVUkg5LuL6Z2i77ya5YiG6aCB44CB6Z+z6YeP5YiX44CB5Lqu5bqm5YiX44CB54uA5oWL5YiXCuKUnOKUgOKUgCBhdWRpby5ycyAgICAgICAgICAgIyDpn7Pph48gdHJhaXTvvJpBdWRpb0NvbnRyb2xsZXLvvIjlubPlj7DliIbmtL7vvIkK4pSc4pSA4pSAIGF1ZGlvLwrilIIgICDilJzilIDilIAgd2luZG93cy5ycyAgICAgIyBDb3JlIEF1ZGlvIOWvpuS9nArilIIgICDilJTilIDilIAgc3R1Yi5ycyAgICAgICAgIyDpnZ4gV2luZG93cyDnr4Tkvovos4fmlpnvvIjkvpsgVUkg6ZaL55m844CB57eo6K2v5qqi5p+l77yJCuKUnOKUgOKUgCBkaXNwbGF5LnJzICAgICAgICAgIyDkuq7luqYgdHJhaXTvvJpEaXNwbGF5Q29udHJvbGxlcu+8iOW5s+WPsOWIhua0vu+8iQrilJzilIDilIAgZGlzcGxheS8K4pSCICAg4pSc4pSA4pSAIHdpbmRvd3MucnMgICAgICMgRERDL0NJIO+8iyBXTUkg5YiG5rS+CuKUgiAgIOKUnOKUgOKUgCB3bWkucnMgICAgICAgICAjIFdNSSDlhaflu7ronqLluZXkuq7luqbvvIhXbWlNb25pdG9yQnJpZ2h0bmVzc++8iQrilIIgICDilJTilIDilIAgc3R1Yi5ycyAgICAgICAgIyDpnZ4gV2luZG93cyDnr4Tkvovos4fmlpkK4pSc4pSA4pSAIHNldHRpbmdzLnJzICAgICAgICAjIOioreWumuaMgeS5heWMlu+8iEpTT07vvIzljp/lrZDlr6vlhaXvvIkK4pSc4pSA4pSAIHN0YXJ0dXAucnMgICAgICAgICAjIOmWi+apn+WVn+WLle+8iEhLQ1UgUnVuIOeZu+mMhOapn+eivO+8iQrilJzilIDilIAgbm9ybWFsaXplLnJzICAgICAgICMg6Z+z6YeP5q2j6KaP5YyW77yI5LiA6Y2177yL5L6d5bOw5YC86Ieq5YuV5b6u6Kq/77yJCuKUnOKUgOKUgCBzY2hlZHVsZS5ycyAgICAgICAgIyDkuq7luqbmjpLnqIvvvIjkvp3mmYLplpPoh6rli5Xoqr/mmpfvvIzmlK/mj7Tot6jlpJzvvIkK4pSc4pSA4pSAIG9wdGltaXplLnJzICAgICAgICAjIOacgOS9s+WMlu+8j+iHquioguW8leaTju+8mueLgOaFi+WBtea4rOOAgeWll+eUqO+8j+mChOWOn++8iHJldmVydC5qc29u77yJ44CB5pyN5YuZ77yP5o6S56iL77yP6Zu75rqQ6KiI55Wr77yP6KOd572u5YiX6IiJCuKUnOKUgOKUgCBvcHRfY3VzdG9taXplLnJzICAgIyDoh6roqILoqK3lrprooajvvIg0NyDpoIXvvIkK4pSc4pSA4pSAIG9wdF90YWJsZS5ycyAgICAgICAjIOacgOS9s+WMluioreWumuihqO+8iDY3IOmghe+8iQrilJzilIDilIAgdXNicG93ZXIucnMgICAgICAgICMgVVNCIOecgembu++8iFdNSSBNU1Bvd2VyX0RldmljZUVuYWJsZe+8jFVTQiByb290IGh1Yu+8iQrilJzilIDilIAgZWxldmF0ZS5ycyAgICAgICAgICMg5o+Q5qyKIGhlbHBlcu+8mlVBQyDmj5DmrIrph43llZ/oh6rlt7Hln7fooYznrqHnkIblk6Hmk43kvZwK4pSU4pSA4pSAIHRyYXkucnMgICAgICAgICAgICAjIOezu+e1seWMo++8i+WFqOWfn+W/q+aNt+mNte+8i+iDjOaZr+W8leaTju+8iOato+imj+WMlu+8j+aOkueoiyB0aWNr77yJCmBgYAoK5bmz5Y+w55u46Zec56iL5byP56K85YWo6YOo55SoIGAjW2NmZyh3aW5kb3dzKV1gIOmalOmbou+8jOmdniBXaW5kb3dzIOW5s+WPsOeUqCBzdHViIOWPluS7o++8jArmiYDku6UgYGNhcmdvIGNoZWNrYCDlnKggTGludXgg5LiK5Lmf6IO96LeR77yMYGNhcmdvIGNoZWNrIC0tdGFyZ2V0IHg4Nl82NC1wYy13aW5kb3dzLW1zdmNgCuacg+aqouafpeecn+ato+eahCBXaW5kb3dzIOWvpuS9nOOAggoKIyMg5bey55+l6ZmQ5Yi277yIdjAuNu+8iQoKLSAqKuaPkOasiumgheebruW+iOWkmioq77ya56ysIDIg5om5IDE2IOmgheS4reaciSAxMSDpoIXpnIDnrqHnkIblk6HmrIrpmZDvvIhIS0xN77yPSEtV77yJ77yM5pyA5L2z5YyW5bm+5LmO5YWo6YOo6ZyA5o+Q5qyK77yb6bue5LiL5Y675pyD5b2IIFVBQ++8jOeiuuiqjeW+jOaJjeWll+eUqO+8m+WujOaIkOW+jOiri+aMieOAjOmHjeaWsOaVtOeQhuOAjeeci+acgOaWsOeLgOaFi+OAggotICoq6auY6aKo6Zqq6aCF55uu5aWX55So5YmN6KaB5oyJ5YWp5qyh56K66KqNKirvvJrnrKzkuIDmrKHpu57mjInpiJXpgLLlhaXnorroqo3ni4DmhYvvvIjmjInpiJXororntIXpoa/npLrjgIznorroqo3lpZfnlKjvvJ/jgI3vvInvvIzlho3mjInkuIDmrKHmiY3nnJ/nmoTlpZfnlKjvvJvpl5zplonmmK/pgoTljp/oiIrlgLzvvIzkuI3pnIDnorroqo3jgIIKLSAqKumDqOWIhuioreWumumcgOmHjemWi+apn++8j+mHjeaWsOeZu+WFpe+8j+mHjemWi+aqlOahiOe4veeuoeaJjeeUn+aViCoq77ya5L6L5aaCIEhBR1PjgIFHUFUg55m76YyE44CB5YKz57Wx5Y+z6Y216YG45Zau44CB5bel5L2c5YiX5bCN6b2K77yb5q+P5YiX5pyJ5qiZ56S66ZyA6YeN6ZaL5qmf5oiW6YeN5paw55m75YWl55qE6aCF55uu44CCCi0gKipXaW5kb3dzIOWkp+abtOaWsOWPr+iDveaKiuacgOS9s+WMluioreWumua0l+WbnumgkOioreWAvCoq77ya6YKE5Y6f5YKZ5Lu95Y+q6YKE5Y6f5aWX55So5YmN55qE6IiK5YC877yM5LiN5pyD5Zyo5pu05paw5b6M6Ieq5YuV6YeN5aWX44CCCi0gKipVU0Ig55yB6Zu76LWw5pyq5YWs6ZaL55qEIFdNSSDpoZ7liKUqKu+8iGByb290XFdNSWAg55qEIGBNU1Bvd2VyX0RldmljZUVuYWJsZWDvvIzlj6romZXnkIYgVVNCIHJvb3QgaHVi77yJ77ya6YOo5YiG6KOd572u5Y+v6IO95ouS57WV5a+r5YWl77yM5aWX55So57WQ5p6c5pyD6aGv56S65pS55LqG5bm+5Y+w44CB5ZOq5bm+5Y+w5aSx5pWX44CCCi0gKipHUFUg6aCF55uu5Y+q5Zyo5YG15ris5Yiw6Kmy5bug6aGv56S65Y2h5pmC6aGv56S6KirvvIjkvp0gTWF0Y2hpbmdEZXZpY2VJZCDnmoQgVkVOIOS7o+eivOWIpOaWt++8ie+8m+mrmOaViOiDvembu+a6kOioiOeVq+aYr+ikh+ijveWFp+W7uumrmOaViOiDveioiOeVq+S4puaUueWQjeWVn+eUqO+8jOS4jeaYryBvcHRpbWl6ZXJEdWNrIOeahCAucG93IOaqlOOAggotICoq5LyR55yg44CM5YWo6Zec44CN54uA5oWL6Z2g5LyR55yg5qqU5qGI5piv5ZCm5a2Y5Zyo5Yik5pa3KirvvIjns7vntbHno4Hnop/moLnnm67pjITnmoQgaGliZXJmaWwuc3lz77yJ77yb5o6S56iL5bel5L2c54uA5oWL5Lul5LiA5qyhIGBzY2h0YXNrcyAvUXVlcnlgIOafpeipouWFqOmDqOW3peS9nOW+jOW/q+WPlu+8jOWll+eUqOW+jOacg+WQjOatpeabtOaWsOW/q+WPluOAggoKIyMg5bey55+l6ZmQ5Yi277yIdjAuNO+8iQoKLSAqKuato+imj+WMluWPqueci+WzsOWAvCoq77ya6Ieq5YuV5q2j6KaP5YyW5L6d556s5pmC5bOw5YC85b6u6Kq/77yM5LiN5piv55yf5q2j55qE6Z+/5bqm77yITFVGU++8iemHj+a4rO+8m+WuiemdnOauteiQveWkmueahOeoi+W8j+WPr+iDveiiq+aLieW+l+avlOi8g+Wkp+iBsuOAggotICoq5o6S56iL5Y+q5Zyo6YCy5YWl5pmC5q615pmC5aWX55SoKirvvJrmmYLmrrXlhafmiYvli5Xoqr/mlbTkuI3mnIPooqvopoblr6vvvIzopoHnrYnkuIvkuIDlgIvmmYLmrrXliIfmj5vvvJvpm6LplovmiYDmnInmmYLmrrXmmYLkuq7luqbntq3mjIHmiYvli5XlgLzvvIzkuI3mnIPoh6rli5XmgaLlvqnjgIIKLSAqKuaWsOeoi+W8j+eahOmgkOioreioreWumuWcqOS4i+asoemHjeaWsOaVtOeQhuaZguaJjeWll+eUqCoq77ya56iL5byP6ZaL5aeL55m86IGy5b6M77yM6KaB562J5LiA5qyh6YeN5paw5pW055CG77yI5omL5YuV5oyJ44CM6YeN5paw5pW055CG44CN77yM5oiW6IOM5pmv5q2j6KaP5YyW77yP5o6S56iL5pyJ6Kq/5pW05pmC6Ieq5YuV6Ke455m877yJ5omN5pyD5aWX55So6aCQ6Kit6Z+z6YeP77yP6Z2c6Z+z44CCCgojIyDlt7Lnn6XpmZDliLbvvIh2MC4z77yM5LuN6YGp55So77yJCgotICoq57O757Wx5Yyj5ZyW56S65piv56iL5byP5YWn55Wr55qE57Ch5piT5ZaH5Y+t5ZyWKirvvIzpgoTmspLmnInmraPlvI/oqK3oqIjnmoQgaWNvbuOAggotICoq5YWo5Z+f5b+r5o236Y215Y+v6IO96KGd56qBKirvvJrpg6jliIYgSW50ZWwg5YWn6aGv6amF5YuV5L2U55SoIEN0cmwrQWx0K+aWueWQkemNteWBmuieouW5leaXi+i9ie+8jOiou+WGiuWkseaVl+aZgueLgOaFi+WIl+acg+aPkOekuu+8m+iHquioguW/q+aNt+mNteaOkuWFpSB2MC4344CCCi0gKiroppbnqpfpmrHol4/otbAgV2luMzIgYFNob3dXaW5kb3dgKirvvIznlKjoppbnqpfmqJnpoYzmib4gSFdORO+8m0dQVUkgMC4zIOWwmuacquaPkOS+m+WumOaWueeahOimlueql+maseiXjyBBUEnjgIIKLSDmspLmnInplovmqZ/llZ/li5Xku6XlpJbnmoTluLjpp5DoqK3lrprvvIjkvovlpoLplovmqZ/mmYLkuI3poa/npLrkuLvoppbnqpfvvInvvIzmjpLlhaUgdjAuN+OAggoKIyMg5bey55+l6ZmQ5Yi277yIdjAuMu+8jOS7jemBqeeUqO+8iQoKLSAqKuW3peS9nOmajuauteS7pSBwcm9jZXNzIOWQjeeoseitmOWIpSoq77yIdjAuNCDotbfvvIx2MC4xIOeahCBwcm9jZXNzIGlkIOW3suaUueaOie+8ie+8muWQjOS4gCBwcm9jZXNzIOmWi+WkmuWAi+mfs+ioiuW3peS9nOmajuauteaZgu+8jOimlueCuuWQjOS4gOethuOAggotICoqV01JIOieouW5lemFjeWwjeaYr+WVn+eZvOW8jyoq77yaV01JIOaykuacieWPr+mdoOeahCBITU9OSVRPUiDlsI3mh4nmlrnlvI/vvIznrKwgTiDlj7DkuI3mlK/mj7QgRERDIOeahOieouW5leWwjeaHieesrCBOIOWAiyBXTUkg5Lqu5bqm5Z+36KGM5YCL6auU77yb5qW15bCR5pW45aSa5YWn5bu66J6i5bmV5oiWIEluc3RhbmNlTmFtZSDkuI3opo/liYfnmoTmqZ/lmajlj6/og73lsI3pjK/onqLluZXjgIIKLSAqKuaLluabs+aZguaMh+aomeenu+WHuuimlueqlyoq77ya5ruR5qG/5ouW5puz5Lit5aaC5p6c5oyH5qiZ56e75Ye66KaW56qX77yM5pS+6ZaL5b6M5Y+v6IO96KaB5YaN6bue5LiA5LiL5omN57WQ5p2f5ouW5puz54uA5oWL44CCCgojIyDot6/nt5rlnJYKCi0gdjAuNu+8iOacrOeJiO+8ie+8muacgOS9s+WMluesrCAy772eNSDmibnlhajlgZrlrozvvIjoh6roqIIgR2FtaW5n77yLU3lzdGVtIDE2IOmgheOAgeacgOS9s+WMliBTYWZlIDMy77yPTW9kZXJhdGUgMjfvvI9SaXNreSAz77yb5Y+v6Kit5a6a5pyN5YuZ576k57WE5ouG5oiQIDYg6aCF77yMVUkg5YWxIDY3IOmghe+8iQotIHYwLjfvvJroh6roqILlhajln5/lv6vmjbfpjbXjgIHplovmqZ/mmYLkuI3poa/npLrkuLvoppbnqpfjgIHmiZjnm6Tpn7Pph4/lv6vpgJ/oqr/mlbQKLSB2MC4477ya5YWn5bu65bel5YW36aGe77yI57O757Wx5YSA6KGo5p2/44CB6ZaL5qmf566h55CG44CB5o6S56iL5bel5L2c566h55CG44CB56OB56Kf5riF55CG44CBQXBwWCDnp7vpmaTlmajvvIzlj6borbDvvIkKCiMjIOmWi+eZvAoKYGBgcG93ZXJzaGVsbAojIFdpbmRvd3Mg5a+m5L2c5Z6L5Yil5qqi5p+l77ya6ZyA5ZyoIFdpbmRvd3Mg5LiK6LeR77yI5oiW6KOd5aW9IGxsdm0tcmMg55qE5qmf5Zmo77yJ77yMCiMg5Zug54K6IEdQVUkg55qEIHdpbmRvd3MtbWFuaWZlc3QgYnVpbGQgc2NyaXB0IOimgee3qOitryBXaW5kb3dzIG1hbmlmZXN077yMCiMg5ZyoIExpbnV4IOS6pOWPiee3qOitr+eSsOWig+acg+WboOaJvuS4jeWIsCBsbHZtLXJjIOiAjOWkseaVl+OAggojIOmAmeaYr+eSsOWig+mZkOWItu+8jOS4jeaYr+eoi+W8j+mMr+iqpO+8m0NJIOeahCB3aW5kb3dzIGpvYiDot5HlnKggd2luZG93cy1sYXRlc3Qg5LiK44CCCmNhcmdvIGNoZWNrIC0tdGFyZ2V0IHg4Nl82NC1wYy13aW5kb3dzLW1zdmMKCiMg5pys5qmf5qqi5p+lICsg5qC85byP5YyWICsgQ2xpcHB5CmNhcmdvIGNoZWNrCmNhcmdvIGZtdCAtLWNoZWNrCmNhcmdvIGNsaXBweSAtLWFsbC10YXJnZXRzCmBgYAoKQ0kg55qE6Kit5a6a5qqU5ZyoIGAuZ2l0aHViL3dvcmtmbG93cy9jaS55bWxg77yI5pys5qmf5pyJ77yMKirlsJrmnKrmjqjkuIogR2l0SHViKirvvJpHaXRIdWIgQXBwIOaykuacieWvqyB3b3JrZmxvdyDmqpTmoYjnmoTmrIrpmZDvvIzpnIDoh6rooYzlvp4gR2l0SHViIOe2sumggeS4iuWCs++8ieOAguS4iuWCs+W+jCBDSSDliIblhanlgIsgam9i77yaTGludXgg6LeRIGBjYXJnbyBjaGVja2DjgIFmbXTjgIFDbGlwcHnvvJtXaW5kb3dz77yIYHdpbmRvd3MtbGF0ZXN0YO+8iei3kSBXaW5kb3dzIHRhcmdldCDnmoQgYGNhcmdvIGNoZWNrYCDoiIcgQ2xpcHB544CCCgojIyDmjojmrIoKCk1JVO+8jOimiyBbTElDRU5TRV0oTElDRU5TRSnjgIIK
+# WinRestSetting
+
+純 Rust 的 Windows 設定工具：逐程式音量、逐螢幕亮度，加上系統最佳化／自訂開關。
+
+- **音量**：逐程式音量與主音量，參考 [EarTrumpet](https://github.com/File-New-Project/EarTrumpet)，用 Windows Core Audio API（`IAudioSessionManager2` / `ISimpleAudioVolume` / `IAudioEndpointVolume`）整個以 Rust 重寫。
+- **螢幕**：逐螢幕亮度，參考 [Twinkle Tray](https://github.com/xanderfrangos/twinkle-tray)，外接螢幕用 DDC/CI（VCP `0x10`），筆電內建螢幕用 WMI（`WmiMonitorBrightness` / `WmiSetBrightness`），整個以 Rust 重寫。
+- **UI**：[GPUI 0.3](https://github.com/zed-industries/gpui)（Zed 的 UI 框架，2026-12-09 獨立發版，Windows 列為 first-class）。
+- **系統匣**：關閉主視窗後程式常駐系統匣，點匣圖示或右鍵選單操作；支援開機啟動（HKCU Run 登錄機碼）與全域快捷鍵（Ctrl+Alt+↑/↓ 音量、Ctrl+Alt+M 靜音、Ctrl+Alt+Shift+↑/↓ 亮度）。
+- **細部設定**：「設定」分頁可調逐程式預設音量／靜音／步進、逐螢幕亮度上下限／步進；支援音量正規化（依峰值自動微調）與亮度排程（依時間自動調暗，支援跨夜）。
+- **最佳化／自訂**：「最佳化」分頁收錄參考 [optimizerDuck](https://github.com/itsfatduck/optimizerDuck) 的系統設定，全部以 Rust 重寫：自訂 47 項（桌面、喜好設定、遊戲、系統功能）＋最佳化 67 項（AI、隱私、效能、電源、顯示卡、臃腫軟體等，Safe／Moderate／Risky 三級）；一次性套用，第一次套用前會備份舊值到 `revert.json`，可一鍵還原；需管理員權限的項目走 UAC 提權。完整對照清單與分批計畫見 [docs/optimizer-plan.md](docs/optimizer-plan.md)。
+
+> 注意：GPUI 仍是 pre-1.0，API 可能在版本間 breaking change。本專案釘選 `gpui = 0.3.0`。
+
+## 需求
+
+- Windows 10 / 11（x64）
+- Rust 最新 stable（本專案以 Rust 1.100 開發，`edition = "2024"`）
+
+## 執行
+
+```powershell
+cargo run --release
+```
+
+第一次啟動會開一個 760×600 的視窗，四個分頁：
+
+| 分頁 | 功能 |
+| --- | --- |
+| 音量 | 主音量、逐程式音量、靜音切換；拖曳滑桿調整，− / ＋ 以 5% 微調 |
+| 螢幕亮度 | 逐螢幕亮度；拖曳滑桿調整，− / ＋ 以 5% 微調 |
+| 設定 | 逐程式／逐螢幕細部設定、音量正規化、亮度排程 |
+| 最佳化 | 自訂 47 項＋最佳化 67 項；開關點一下切換，下拉點一下換下一個選項 |
+
+設定會存在 `%APPDATA%\WinRestSetting\settings.json`，啟動時會自動套用上次的音量與亮度。
+
+關閉主視窗不會結束程式，程式會常駐在系統匣；點一下匣圖示可再顯示主視窗，右鍵選單有音量／亮度／靜音／開機啟動／離開。要完全結束請用匣選單「離開」。
+
+## 架構
+
+```
+src/
+├── main.rs            # GPUI 進入點：開窗、掛 RootView
+├── ui.rs              # GPUI 介面：分頁、音量列、亮度列、狀態列
+├── audio.rs           # 音量 trait：AudioController（平台分派）
+├── audio/
+│   ├── windows.rs     # Core Audio 實作
+│   └── stub.rs        # 非 Windows 範例資料（供 UI 開發、編譯檢查）
+├── display.rs         # 亮度 trait：DisplayController（平台分派）
+├── display/
+│   ├── windows.rs     # DDC/CI ＋ WMI 分派
+│   ├── wmi.rs         # WMI 內建螢幕亮度（WmiMonitorBrightness）
+│   └── stub.rs        # 非 Windows 範例資料
+├── settings.rs        # 設定持久化（JSON，原子寫入）
+├── startup.rs         # 開機啟動（HKCU Run 登錄機碼）
+├── normalize.rs       # 音量正規化（一鍵＋依峰值自動微調）
+├── schedule.rs        # 亮度排程（依時間自動調暗，支援跨夜）
+├── optimize.rs        # 最佳化／自訂引擎：狀態偵測、套用／還原（revert.json）、服務／排程／電源計畫／裝置列舉
+├── opt_customize.rs   # 自訂設定表（47 項）
+├── opt_table.rs       # 最佳化設定表（67 項）
+├── usbpower.rs        # USB 省電（WMI MSPower_DeviceEnable，USB root hub）
+├── elevate.rs         # 提權 helper：UAC 提權重啟自己執行管理員操作
+└── tray.rs            # 系統匣＋全域快捷鍵＋背景引擎（正規化／排程 tick）
+```
+
+平台相關程式碼全部用 `#[cfg(windows)]` 隔離，非 Windows 平台用 stub 取代，
+所以 `cargo check` 在 Linux 上也能跑，`cargo check --target x86_64-pc-windows-msvc`
+會檢查真正的 Windows 實作。
+
+## 已知限制（v0.6）
+
+- **提權項目很多**：第 2 批 16 項中有 11 項需管理員權限（HKLM／HKU），最佳化幾乎全部需提權；點下去會彈 UAC，確認後才套用；完成後請按「重新整理」看最新狀態。
+- **高風險項目套用前要按兩次確認**：第一次點按鈕進入確認狀態（按鈕變紅顯示「確認套用？」），再按一次才真的套用；關閉是還原舊值，不需確認。
+- **部分設定需重開機／重新登入／重開檔案總管才生效**：例如 HAGS、GPU 登錄、傳統右鍵選單、工作列對齊；每列有標示需重開機或重新登入的項目。
+- **Windows 大更新可能把最佳化設定洗回預設值**：還原備份只還原套用前的舊值，不會在更新後自動重套。
+- **USB 省電走未公開的 WMI 類別**（`root\WMI` 的 `MSPower_DeviceEnable`，只處理 USB root hub）：部分裝置可能拒絕寫入，套用結果會顯示改了幾台、哪幾台失敗。
+- **GPU 項目只在偵測到該廠顯示卡時顯示**（依 MatchingDeviceId 的 VEN 代碼判斷）；高效能電源計畫是複製內建高效能計畫並改名啟用，不是 optimizerDuck 的 .pow 檔。
+- **休眠「全關」狀態靠休眠檔案是否存在判斷**（系統磁碟根目錄的 hiberfil.sys）；排程工作狀態以一次 `schtasks /Query` 查詢全部工作後快取，套用後會同步更新快取。
+
+## 已知限制（v0.4）
+
+- **正規化只看峰值**：自動正規化依瞬時峰值微調，不是真正的響度（LUFS）量測；安靜段落多的程式可能被拉得比較大聲。
+- **排程只在進入時段時套用**：時段內手動調整不會被覆寫，要等下一個時段切換；離開所有時段時亮度維持手動值，不會自動恢復。
+- **新程式的預設設定在下次重新整理時才套用**：程式開始發聲後，要等一次重新整理（手動按「重新整理」，或背景正規化／排程有調整時自動觸發）才會套用預設音量／靜音。
+
+## 已知限制（v0.3，仍適用）
+
+- **系統匣圖示是程式內畫的簡易喇叭圖**，還沒有正式設計的 icon。
+- **全域快捷鍵可能衝突**：部分 Intel 內顯驅動佔用 Ctrl+Alt+方向鍵做螢幕旋轉，註冊失敗時狀態列會提示；自訂快捷鍵排入 v0.7。
+- **視窗隱藏走 Win32 `ShowWindow`**，用視窗標題找 HWND；GPUI 0.3 尚未提供官方的視窗隱藏 API。
+- 沒有開機啟動以外的常駐設定（例如開機時不顯示主視窗），排入 v0.7。
+
+## 已知限制（v0.2，仍適用）
+
+- **工作階段以 process 名稱識別**（v0.4 起，v0.1 的 process id 已改掉）：同一 process 開多個音訊工作階段時，視為同一筆。
+- **WMI 螢幕配對是啟發式**：WMI 沒有可靠的 HMONITOR 對應方式，第 N 台不支援 DDC 的螢幕對應第 N 個 WMI 亮度執行個體；極少數多內建螢幕或 InstanceName 不規則的機器可能對錯螢幕。
+- **拖曳時指標移出視窗**：滑桿拖曳中如果指標移出視窗，放開後可能要再點一下才結束拖曳狀態。
+
+## 路線圖
+
+- v0.6（本版）：最佳化第 2～5 批全做完（自訂 Gaming＋System 16 項、最佳化 Safe 32／Moderate 27／Risky 3；可設定服務群組拆成 6 項，UI 共 67 項）
+- v0.7：自訂全域快捷鍵、開機時不顯示主視窗、托盤音量快速調整
+- v0.8：內建工具類（系統儀表板、開機管理、排程工作管理、磁碟清理、AppX 移除器，另議）
+
+## 開發
+
+```powershell
+# Windows 實作型別檢查：需在 Windows 上跑（或裝好 llvm-rc 的機器），
+# 因為 GPUI 的 windows-manifest build script 要編譯 Windows manifest，
+# 在 Linux 交叉編譯環境會因找不到 llvm-rc 而失敗。
+# 這是環境限制，不是程式錯誤；CI 的 windows job 跑在 windows-latest 上。
+cargo check --target x86_64-pc-windows-msvc
+
+# 本機檢查 + 格式化 + Clippy
+cargo check
+cargo fmt --check
+cargo clippy --all-targets
+```
+
+CI 的設定檔在 `.github/workflows/ci.yml`（本機有，**尚未推上 GitHub**：GitHub App 沒有寫 workflow 檔案的權限，需自行從 GitHub 網頁上傳）。上傳後 CI 分兩個 job：Linux 跑 `cargo check`、fmt、Clippy；Windows（`windows-latest`）跑 Windows target 的 `cargo check` 與 Clippy。
+
+## 授權
+
+MIT，見 [LICENSE](LICENSE)。
