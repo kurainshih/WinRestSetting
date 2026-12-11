@@ -23,6 +23,10 @@ use crate::audio;
 #[cfg(windows)]
 use crate::display;
 #[cfg(windows)]
+use crate::normalize;
+#[cfg(windows)]
+use crate::schedule;
+#[cfg(windows)]
 use crate::startup;
 
 /// 匣執行緒 → 主執行緒。
@@ -341,6 +345,14 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         )));
     }
 
+    // 背景引擎：自動正規化（每秒）與亮度排程（每 30 秒）。
+    // 啟動時先跑一次排程，正在時段內就馬上套用，不用等 30 秒。
+    let mut scheduler = schedule::Scheduler::new();
+    if scheduler.tick() {
+        let _ = cmd_tx.send(TrayCommand::Refresh);
+    }
+    let mut loop_count: u32 = 0;
+
     loop {
         while let Ok(event) = TrayIconEvent::receiver().try_recv() {
             match event {
@@ -410,6 +422,13 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         }
         if shutdown {
             break;
+        }
+        loop_count = loop_count.wrapping_add(1);
+        if loop_count % 50 == 0 && normalize::tick() {
+            let _ = cmd_tx.send(TrayCommand::Refresh);
+        }
+        if loop_count % 1500 == 0 && scheduler.tick() {
+            let _ = cmd_tx.send(TrayCommand::Refresh);
         }
         std::thread::sleep(Duration::from_millis(20));
     }
