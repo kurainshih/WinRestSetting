@@ -1,15 +1,13 @@
 //! 螢幕亮度控制：Twinkle Tray 風格的逐螢幕亮度。
 //!
-//! Windows 實作使用 DDC/CI：
-//! - `EnumDisplayMonitors` 列舉螢幕
-//! - `GetNumberOfPhysicalMonitorsFromHMONITOR` /
-//!   `GetPhysicalMonitorsFromHMONITOR` 取得實體螢幕控制代碼
-//! - VCP code `0x10`（亮度）經 `GetVCPFeatureAndVCPFeatureReply` /
-//!   `SetVCPFeature` 讀寫
+//! Windows 實作有兩條路徑：
+//! - 外接螢幕：DDC/CI（VCP code `0x10`），見 `windows.rs`。
+//! - 筆電內建螢幕：WMI `root\WMI` 的 `WmiMonitorBrightness` /
+//!   `WmiMonitorBrightnessMethods`（`WmiSetBrightness`），見 `wmi.rs`。
 //!
-//! 限制（與 Twinkle Tray 相同）：不支援 DDC/CI 的螢幕（多數筆電內建螢幕、
-//! 部分透過轉接器的外接螢幕）無法用這條路徑調整，v0.1 會標示為不支援，
-//! 筆電內建螢幕的 WMI 亮度是 v0.2 的工作。
+//! 限制：WMI 亮度是依 InstanceName 對應到螢幕，v0.2 以「不支援 DDC/CI 的
+//! 螢幕依列舉順序對應 WMI 執行個體」啟發式配對；極少數多內建螢幕或
+//! InstanceName 不規則的機器可能對錯螢幕，見 README。
 //!
 //! 非 Windows 平台由 `stub` 提供範例資料。
 
@@ -20,15 +18,30 @@ mod windows;
 
 use std::fmt;
 
+/// 亮度調整走哪條路徑。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrightnessSource {
+    /// 外接螢幕：DDC/CI。
+    Ddc,
+    /// 筆電內建螢幕：WMI。
+    Wmi,
+}
+
 #[derive(Debug, Clone)]
 pub struct Monitor {
-    /// v0.1 以列舉順序當識別碼（`monitor-0`、`monitor-1`…）。
+    /// v0.2 以列舉順序當識別碼（`monitor-0`、`monitor-1`…）。
     pub id: String,
     pub name: String,
     /// 目前亮度（原始值，範圍 0..=max_brightness）。
     pub brightness: u32,
     pub max_brightness: u32,
     pub supports_ddc: bool,
+    pub supports_wmi: bool,
+    pub source: BrightnessSource,
+    /// WMI 亮度才有：`WmiMonitorBrightness` 的 InstanceName，設定亮度時用。
+    /// 只在 Windows 實作讀取，非 Windows 平台編譯時不會被用到。
+    #[allow(dead_code)]
+    pub wmi_instance: Option<String>,
 }
 
 impl Monitor {
@@ -38,6 +51,11 @@ impl Monitor {
             return 0;
         }
         self.brightness * 100 / self.max_brightness
+    }
+
+    /// 這台螢幕能不能調亮度。
+    pub fn adjustable(&self) -> bool {
+        self.supports_ddc || self.supports_wmi
     }
 }
 
@@ -56,7 +74,7 @@ pub type DisplayResult<T> = Result<T, DisplayError>;
 
 pub trait DisplayController: Send + Sync {
     fn monitors(&self) -> DisplayResult<Vec<Monitor>>;
-    /// `value` 是 0~100 的百分比，實作內部再換算成 DDC 原始值。
+    /// `value` 是 0~100 的百分比，實作內部再換算成 DDC 原始值或 WMI 亮度值。
     fn set_brightness(&self, id: &str, value: u32) -> DisplayResult<()>;
 }
 
