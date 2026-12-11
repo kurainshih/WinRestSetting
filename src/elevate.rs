@@ -1,1 +1,53 @@
-Ly8hIOaPkOasiiBoZWxwZXLvvIh2MC4177yM6ZaL55m85YiX6KGoIEQ177yJ44CCCi8vIQovLyEg5Li756iL5byP57at5oyB5LiA6Iis5qyK6ZmQ77yb6ZyA6KaB566h55CG5ZOh5qyK6ZmQ55qE5pON5L2c77yISEtMTSDnmbvpjITjgIHmnI3li5njgIEKLy8hIOaOkueoi+W3peS9nOOAgembu+a6kOioiOeVq++8ieWPpuWkluS7pSBVQUMg5o+Q5qyK6YeN5ZWf6Ieq5bex5Z+36KGM77yM5YGa5a6M5bCx57WQ5p2f44CCCi8vISDmj5DmrIrln7fooYzmmYLnlKjlkb3ku6TliJflj4PmlbjvvIhgLS1vcHRpbWl6ZS1hcHBseWAg562J77yJ5oyH5a6a6KaB5YGa55qE5LqL77yMCi8vISBtYWluLnJzIOacg+WcqCBHUFVJIOWVn+WLleWJjeWFiOiZleeQhumAmeS6m+WPg+aVuOOAggoKLy8vIOebruWJjemAsueoi+aYr+WQpuW3suacieeuoeeQhuWToeasiumZkOOAggojW2NmZyh3aW5kb3dzKV0KcHViIGZuIGlzX2FkbWluKCkgLT4gYm9vbCB7CiAgICB1bnNhZmUgeyB3aW5kb3dzOjpXaW4zMjo6VUk6OlNoZWxsOjpJc1VzZXJBbkFkbWluKCkuYXNfYm9vbCgpIH0KfQoKI1tjZmcobm90KHdpbmRvd3MpKV0KcHViIGZuIGlzX2FkbWluKCkgLT4gYm9vbCB7CiAgICBmYWxzZQp9CgovLy8g5LulIFVBQyDmj5DmrIrph43llZ/oh6rlt7HvvIzluLbkuIogYGFyZ3Ng44CC5oiQ5Yqf5pmC5ZueIE9r77yI5paw6YCy56iL5Zyo6IOM5pmv5Z+36KGM77yJ77yMCi8vLyDkvb/nlKjogIXmi5LntZUgVUFDIOaZguWbniBFcnLjgIIKI1tjZmcod2luZG93cyldCnB1YiBmbiBydW5fZWxldmF0ZWQoYXJnczogJlsmc3RyXSkgLT4gUmVzdWx0PCgpLCBTdHJpbmc+IHsKICAgIHVzZSB3aW5kb3dzOjpXaW4zMjo6VUk6OlNoZWxsOjpTaGVsbEV4ZWN1dGVXOwogICAgdXNlIHdpbmRvd3M6OldpbjMyOjpVSTo6V2luZG93c0FuZE1lc3NhZ2luZzo6U1dfU0hPV05PUk1BTDsKICAgIHVzZSB3aW5kb3dzOjpjb3JlOjp7SFNUUklORywgUENXU1RSLCB3fTsKCiAgICBsZXQgZXhlID0gc3RkOjplbnY6OmN1cnJlbnRfZXhlKCkubWFwX2Vycih8ZXwgZS50b19zdHJpbmcoKSk/OwogICAgbGV0IGV4ZV9zdHIgPSBleGUudG9fc3RyaW5nX2xvc3N5KCkuaW50b19vd25lZCgpOwogICAgbGV0IHBhcmFtcyA9IGFyZ3Muam9pbigiICIpOwogICAgdW5zYWZlIHsKICAgICAgICBsZXQgcmV0ID0gU2hlbGxFeGVjdXRlVygKICAgICAgICAgICAgTm9uZSwKICAgICAgICAgICAgdyEoInJ1bmFzIiksCiAgICAgICAgICAgICZIU1RSSU5HOjpmcm9tKGV4ZV9zdHIuYXNfc3RyKCkpLAogICAgICAgICAgICAmSFNUUklORzo6ZnJvbShwYXJhbXMuYXNfc3RyKCkpLAogICAgICAgICAgICBQQ1dTVFI6Om51bGwoKSwKICAgICAgICAgICAgU1dfU0hPV05PUk1BTCwKICAgICAgICApOwogICAgICAgIC8vIEhJTlNUQU5DRSA8PSAzMiDku6PooajlpLHmlZfvvIjkvovlpoLkvb/nlKjogIXmi5LntZUgVUFDIOaYryAxMjIz77yJ44CCCiAgICAgICAgbGV0IGNvZGUgPSByZXQuMCBhcyB1c2l6ZTsKICAgICAgICBpZiBjb2RlIDw9IDMyIHsKICAgICAgICAgICAgcmV0dXJuIEVycihmb3JtYXQhKAogICAgICAgICAgICAgICAgIuaPkOasiuWkseaVl++8iFNoZWxsRXhlY3V0ZVcg5Zue5YKzIHtjb2Rlfe+8ie+8jOWPr+iDveaYr+aLkue1leS6hiBVQUMiCiAgICAgICAgICAgICkpOwogICAgICAgIH0KICAgIH0KICAgIE9rKCgpKQp9CgojW2NmZyhub3Qod2luZG93cykpXQpwdWIgZm4gcnVuX2VsZXZhdGVkKF9hcmdzOiAmWyZzdHJdKSAtPiBSZXN1bHQ8KCksIFN0cmluZz4gewogICAgRXJyKCLmj5DmrIrlg4XmlK/mj7QgV2luZG93cyIudG9fc3RyaW5nKCkpCn0K
+//! 提權 helper（v0.5，開發列表 D5）。
+//!
+//! 主程式維持一般權限；需要管理員權限的操作（HKLM 登錄、服務、
+//! 排程工作、電源計畫）另外以 UAC 提權重啟自己執行，做完就結束。
+//! 提權執行時用命令列參數（`--optimize-apply` 等）指定要做的事，
+//! main.rs 會在 GPUI 啟動前先處理這些參數。
+
+/// 目前進程是否已有管理員權限。
+#[cfg(windows)]
+pub fn is_admin() -> bool {
+    unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() }
+}
+
+#[cfg(not(windows))]
+pub fn is_admin() -> bool {
+    false
+}
+
+/// 以 UAC 提權重啟自己，帶上 `args`。成功時回 Ok（新進程在背景執行），
+/// 使用者拒絕 UAC 時回 Err。
+#[cfg(windows)]
+pub fn run_elevated(args: &[&str]) -> Result<(), String> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR, w};
+
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe_str = exe.to_string_lossy().into_owned();
+    let params = args.join(" ");
+    unsafe {
+        let ret = ShellExecuteW(
+            None,
+            w!("runas"),
+            &HSTRING::from(exe_str.as_str()),
+            &HSTRING::from(params.as_str()),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+        // HINSTANCE <= 32 代表失敗（例如使用者拒絕 UAC 是 1223）。
+        let code = ret.0 as usize;
+        if code <= 32 {
+            return Err(format!(
+                "提權失敗（ShellExecuteW 回傳 {code}），可能是拒絕了 UAC"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn run_elevated(_args: &[&str]) -> Result<(), String> {
+    Err("提權僅支援 Windows".to_string())
+}
