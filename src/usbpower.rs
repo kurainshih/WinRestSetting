@@ -1,1 +1,307 @@
-Ly8hIFVTQiDnnIHpm7vvvJrpgJAgVVNCIHJvb3QgaHViIOWBnOeUqOmBuOaTh+aAp+aaq+WBnOOAggovLyEKLy8hIOi1sCBgcm9vdFxXTUlgIOeahCBgTVNQb3dlcl9EZXZpY2VFbmFibGVg77yI5pyq5YWs6ZaL55qEIFdNSSDpoZ7liKXvvIwKLy8hIOaykuacieWumOaWuSBBUEnvvJtvcHRpbWl6ZXJEdWNrIOeahCBVc2JQb3dlclNlcnZpY2Ug5Lmf5piv6LWw6YCZ5qKd6Lev77yJ77yaCi8vISAtIOafpeipou+8mmBTRUxFQ1QgKiBGUk9NIE1TUG93ZXJfRGV2aWNlRW5hYmxlYO+8iOW/hemgiOWFqOmBuO+8mwovLyEgICDpg6jliIbpgbjlj5bmnIPorpMgX19QQVRIIOeCuuepuu+8jFB1dCDmnIPlpLHmlZfvvInjgIIKLy8hIC0g5Y+q6JmV55CGIEluc3RhbmNlTmFtZSDljIXlkKsgYFVTQlxST09UYCDnmoQgcm9vdCBodWLjgIIKLy8hIC0gYEVuYWJsZWAg5bGs5oCn77yaV2luZG93cyDmmK/lkKblj6/ku6XngrrkuobnnIHpm7vpl5zplonoqbLoo53nva7vvJsKLy8hICAg6Kit54K6IGZhbHNl77yd5YGc55So6Kmy6KOd572u55qE55yB6Zu744CCCi8vIQovLyEg5YWo6YOo5pON5L2cIGZhaWwtb3Blbu+8muafpeS4jeWIsOmhnuWIpeaIluWvq+WFpeiiq+aLkue1leaZguWbnuepuu+8j+iomOmMhOWkseaVl++8jAovLyEg5LiN6K6T5Zau5LiA6KOd572u55qE5aSx5pWX5ouW5Z6u5pW05om544CCCgp1c2Ugc2VyZGU6OntEZXNlcmlhbGl6ZSwgU2VyaWFsaXplfTsKI1tjZmcod2luZG93cyldCnVzZSBzdGQ6OnN5bmM6Ok9uY2U7CiNbY2ZnKHdpbmRvd3MpXQp1c2Ugd2luZG93czo6V2luMzI6OkZvdW5kYXRpb246OlZBUklBTlRfQk9PTDsKI1tjZmcod2luZG93cyldCnVzZSB3aW5kb3dzOjpXaW4zMjo6U3lzdGVtOjpDb206OnsKICAgIENMU0NUWF9BTEwsIENPSU5JVF9NVUxUSVRIUkVBREVELCBDb0NyZWF0ZUluc3RhbmNlLCBDb0luaXRpYWxpemVFeCwgQ29Jbml0aWFsaXplU2VjdXJpdHksCiAgICBDb1NldFByb3h5QmxhbmtldCwgRU9BQ19OT05FLCBSUENfQ19BVVRITl9MRVZFTF9ERUZBVUxULCBSUENfQ19JTVBfTEVWRUxfSU1QRVJTT05BVEUsCn07CiNbY2ZnKHdpbmRvd3MpXQp1c2Ugd2luZG93czo6V2luMzI6OlN5c3RlbTo6UnBjOjp7UlBDX0NfQVVUSE5fV0lOTlQsIFJQQ19DX0FVVEhaX05PTkV9OwojW2NmZyh3aW5kb3dzKV0KdXNlIHdpbmRvd3M6OldpbjMyOjpTeXN0ZW06OlZhcmlhbnQ6OntWQVJJQU5ULCBWVF9CT09MLCBWVF9CU1RSLCBWYXJpYW50Q2xlYXJ9OwojW2NmZyh3aW5kb3dzKV0KdXNlIHdpbmRvd3M6OldpbjMyOjpTeXN0ZW06OldtaTo6ewogICAgSUVudW1XYmVtQ2xhc3NPYmplY3QsIElXYmVtQ2xhc3NPYmplY3QsIElXYmVtQ29udGV4dCwgSVdiZW1Mb2NhdG9yLCBJV2JlbVNlcnZpY2VzLAogICAgV0JFTV9GTEFHX0ZPUldBUkRfT05MWSwgV0JFTV9GTEFHX1JFVFVSTl9JTU1FRElBVEVMWSwgV0JFTV9GTEFHX1VQREFURV9PTkxZLCBXQkVNX0lORklOSVRFLAogICAgV2JlbUxvY2F0b3IsCn07CiNbY2ZnKHdpbmRvd3MpXQp1c2Ugd2luZG93czo6Y29yZTo6e0JTVFIsIFBDV1NUUn07CgovLy8g5LiA5Y+wIFVTQiByb290IGh1YiDnmoTnnIHpm7vni4DmhYvjgIIKI1tkZXJpdmUoRGVidWcsIENsb25lLCBQYXJ0aWFsRXEsIEVxLCBTZXJpYWxpemUsIERlc2VyaWFsaXplKV0KcHViIHN0cnVjdCBVc2JQb3dlclN0YXRlIHsKICAgIHB1YiBpbnN0YW5jZV9uYW1lOiBTdHJpbmcsCiAgICBwdWIgZW5hYmxlOiBib29sLAp9CgovLy8g5Y+q5ZyoIFdpbmRvd3Mg55So77yITGludXgg55qEIHJ1bl9vcCDmmK8gc3R1Yu+8jOS4jei1sCBVU0Ig5rWB56iL77yJ44CCCiNbYWxsb3coZGVhZF9jb2RlKV0KY29uc3QgUk9PVF9IVUJfTUFSS0VSOiAmc3RyID0gIlVTQlxcUk9PVCI7CgojW2NmZyh3aW5kb3dzKV0Kc3RhdGljIENPTV9JTklUOiBPbmNlID0gT25jZTo6bmV3KCk7CgojW2NmZyh3aW5kb3dzKV0KZm4gZW5zdXJlX2NvbSgpIHsKICAgIENPTV9JTklULmNhbGxfb25jZSh8fCB1bnNhZmUgewogICAgICAgIGxldCBfID0gQ29Jbml0aWFsaXplRXgoTm9uZSwgQ09JTklUX01VTFRJVEhSRUFERUQpOwogICAgICAgIGxldCBfID0gQ29Jbml0aWFsaXplU2VjdXJpdHkoCiAgICAgICAgICAgIE5vbmUsCiAgICAgICAgICAgIC0xLAogICAgICAgICAgICBOb25lLAogICAgICAgICAgICBOb25lLAogICAgICAgICAgICBSUENfQ19BVVRITl9MRVZFTF9ERUZBVUxULAogICAgICAgICAgICBSUENfQ19JTVBfTEVWRUxfSU1QRVJTT05BVEUsCiAgICAgICAgICAgIE5vbmUsCiAgICAgICAgICAgIEVPQUNfTk9ORSwKICAgICAgICAgICAgTm9uZSwKICAgICAgICApOwogICAgfSk7Cn0KCiNbY2ZnKHdpbmRvd3MpXQpmbiBjb25uZWN0KCkgLT4gUmVzdWx0PElXYmVtU2VydmljZXMsIFN0cmluZz4gewogICAgZW5zdXJlX2NvbSgpOwogICAgbGV0IGxvY2F0b3I6IElXYmVtTG9jYXRvciA9CiAgICAgICAgdW5zYWZlIHsgQ29DcmVhdGVJbnN0YW5jZSgmV2JlbUxvY2F0b3IsIE5vbmUsIENMU0NUWF9BTEwpLm1hcF9lcnIofGV8IGUudG9fc3RyaW5nKCkpPyB9OwogICAgbGV0IHNlcnZpY2VzID0gdW5zYWZlIHsKICAgICAgICBsb2NhdG9yCiAgICAgICAgICAgIC5Db25uZWN0U2VydmVyKAogICAgICAgICAgICAgICAgJkJTVFI6OmZyb20oIlJPT1RcXFdNSSIpLAogICAgICAgICAgICAgICAgJkJTVFI6OmZyb20oIiIpLAogICAgICAgICAgICAgICAgJkJTVFI6OmZyb20oIiIpLAogICAgICAgICAgICAgICAgJkJTVFI6OmZyb20oIiIpLAogICAgICAgICAgICAgICAgMCwKICAgICAgICAgICAgICAgICZCU1RSOjpmcm9tKCIiKSwKICAgICAgICAgICAgICAgIE5vbmU6OjwmSVdiZW1Db250ZXh0PiwKICAgICAgICAgICAgKQogICAgICAgICAgICAubWFwX2Vycih8ZXwgZS50b19zdHJpbmcoKSk/CiAgICB9OwogICAgdW5zYWZlIHsKICAgICAgICBDb1NldFByb3h5QmxhbmtldCgKICAgICAgICAgICAgJnNlcnZpY2VzLAogICAgICAgICAgICBSUENfQ19BVVRITl9XSU5OVCwKICAgICAgICAgICAgUlBDX0NfQVVUSFpfTk9ORSwKICAgICAgICAgICAgUENXU1RSOjpudWxsKCksCiAgICAgICAgICAgIFJQQ19DX0FVVEhOX0xFVkVMX0RFRkFVTFQsCiAgICAgICAgICAgIFJQQ19DX0lNUF9MRVZFTF9JTVBFUlNPTkFURSwKICAgICAgICAgICAgTm9uZSwKICAgICAgICAgICAgRU9BQ19OT05FLAogICAgICAgICkKICAgICAgICAubWFwX2Vycih8ZXwgZS50b19zdHJpbmcoKSk/OwogICAgfQogICAgT2soc2VydmljZXMpCn0KCiNbY2ZnKHdpbmRvd3MpXQpmbiBnZXRfcHJvcGVydHkob2JqOiAmSVdiZW1DbGFzc09iamVjdCwgbmFtZTogJnN0cikgLT4gUmVzdWx0PFZBUklBTlQsIFN0cmluZz4gewogICAgbGV0IHdpZGU6IFZlYzx1MTY+ID0gbmFtZS5lbmNvZGVfdXRmMTYoKS5jaGFpbihzdGQ6Oml0ZXI6Om9uY2UoMCkpLmNvbGxlY3QoKTsKICAgIGxldCBtdXQgdmFyID0gdW5zYWZlIHsgc3RkOjptZW06Onplcm9lZDo6PFZBUklBTlQ+KCkgfTsKICAgIHVuc2FmZSB7CiAgICAgICAgb2JqLkdldChQQ1dTVFIod2lkZS5hc19wdHIoKSksIDAsICZtdXQgdmFyLCBOb25lLCBOb25lKQogICAgICAgICAgICAubWFwX2Vycih8ZXwgZS50b19zdHJpbmcoKSk/OwogICAgfQogICAgT2sodmFyKQp9CgojW2NmZyh3aW5kb3dzKV0KZm4gdmFyaWFudF9zdHJpbmcodmFyOiAmbXV0IFZBUklBTlQpIC0+IE9wdGlvbjxTdHJpbmc+IHsKICAgIGxldCB2YWx1ZSA9IHVuc2FmZSB7CiAgICAgICAgbGV0IGlubmVyID0gJnZhci5Bbm9ueW1vdXMuQW5vbnltb3VzOwogICAgICAgIGlmIGlubmVyLnZ0ID09IFZUX0JTVFIgewogICAgICAgICAgICBTb21lKGlubmVyLkFub255bW91cy5ic3RyVmFsLnRvX3N0cmluZygpKQogICAgICAgIH0gZWxzZSB7CiAgICAgICAgICAgIE5vbmUKICAgICAgICB9CiAgICB9OwogICAgdW5zYWZlIHsKICAgICAgICBsZXQgXyA9IFZhcmlhbnRDbGVhcih2YXIpOwogICAgfQogICAgdmFsdWUKfQoKI1tjZmcod2luZG93cyldCmZuIHZhcmlhbnRfYm9vbCh2YXI6ICZtdXQgVkFSSUFOVCkgLT4gT3B0aW9uPGJvb2w+IHsKICAgIGxldCB2YWx1ZSA9IHVuc2FmZSB7CiAgICAgICAgbGV0IGlubmVyID0gJnZhci5Bbm9ueW1vdXMuQW5vbnltb3VzOwogICAgICAgIGlmIGlubmVyLnZ0ID09IFZUX0JPT0wgewogICAgICAgICAgICBTb21lKGlubmVyLkFub255bW91cy5ib29sVmFsLjAgIT0gMCkKICAgICAgICB9IGVsc2UgewogICAgICAgICAgICBOb25lCiAgICAgICAgfQogICAgfTsKICAgIHVuc2FmZSB7CiAgICAgICAgbGV0IF8gPSBWYXJpYW50Q2xlYXIodmFyKTsKICAgIH0KICAgIHZhbHVlCn0KCiNbY2ZnKHdpbmRvd3MpXQpmbiBtYWtlX2Jvb2xfdmFyaWFudCh2YWx1ZTogYm9vbCkgLT4gVkFSSUFOVCB7CiAgICBsZXQgbXV0IHZhciA9IHVuc2FmZSB7IHN0ZDo6bWVtOjp6ZXJvZWQ6OjxWQVJJQU5UPigpIH07CiAgICB1bnNhZmUgewogICAgICAgICgqdmFyLkFub255bW91cy5Bbm9ueW1vdXMpLnZ0ID0gVlRfQk9PTDsKICAgICAgICAoKnZhci5Bbm9ueW1vdXMuQW5vbnltb3VzKS5Bbm9ueW1vdXMuYm9vbFZhbCA9IFZBUklBTlRfQk9PTChpZiB2YWx1ZSB7IC0xIH0gZWxzZSB7IDAgfSk7CiAgICB9CiAgICB2YXIKfQoKI1tjZmcod2luZG93cyldCmZuIHBjd3N0cihuYW1lOiAmc3RyKSAtPiAoVmVjPHUxNj4sIFBDV1NUUikgewogICAgbGV0IHdpZGU6IFZlYzx1MTY+ID0gbmFtZS5lbmNvZGVfdXRmMTYoKS5jaGFpbihzdGQ6Oml0ZXI6Om9uY2UoMCkpLmNvbGxlY3QoKTsKICAgIGxldCBwdHIgPSBQQ1dTVFIod2lkZS5hc19wdHIoKSk7CiAgICAod2lkZSwgcHRyKQp9CgovLy8g6K6A5Y+W5YWo6YOoIFVTQiByb290IGh1YiDnmoTnm67liY3ni4DmhYvjgILmn6XkuI3liLDmmYLlm57nqbogVmVj77yIZmFpbC1vcGVu77yJ44CCCiNbY2ZnKHdpbmRvd3MpXQpwdWIgZm4gY2FwdHVyZSgpIC0+IFZlYzxVc2JQb3dlclN0YXRlPiB7CiAgICBsZXQgT2soc2VydmljZXMpID0gY29ubmVjdCgpIGVsc2UgewogICAgICAgIHJldHVybiBWZWM6Om5ldygpOwogICAgfTsKICAgIGxldCBPayhvYmplY3RzKSA9IHF1ZXJ5X2FsbCgmc2VydmljZXMpIGVsc2UgewogICAgICAgIHJldHVybiBWZWM6Om5ldygpOwogICAgfTsKICAgIG9iamVjdHMuaXRlcigpLmZpbHRlcl9tYXAofG9ianwgdG9fc3RhdGUob2JqKSkuY29sbGVjdCgpCn0KCiNbY2ZnKG5vdCh3aW5kb3dzKSldCnB1YiBmbiBjYXB0dXJlKCkgLT4gVmVjPFVzYlBvd2VyU3RhdGU+IHsKICAgIFZlYzo6bmV3KCkKfQoKI1tjZmcod2luZG93cyldCmZuIHF1ZXJ5X2FsbChzZXJ2aWNlczogJklXYmVtU2VydmljZXMpIC0+IFJlc3VsdDxWZWM8SVdiZW1DbGFzc09iamVjdD4sIFN0cmluZz4gewogICAgbGV0IGVudW1lcmF0b3I6IElFbnVtV2JlbUNsYXNzT2JqZWN0ID0gdW5zYWZlIHsKICAgICAgICBzZXJ2aWNlcwogICAgICAgICAgICAuRXhlY1F1ZXJ5KAogICAgICAgICAgICAgICAgJkJTVFI6OmZyb20oIldRTCIpLAogICAgICAgICAgICAgICAgJkJTVFI6OmZyb20oIlNFTEVDVCAqIEZST00gTVNQb3dlcl9EZXZpY2VFbmFibGUiKSwKICAgICAgICAgICAgICAgIFdCRU1fRkxBR19GT1JXQVJEX09OTFkgfCBXQkVNX0ZMQUdfUkVUVVJOX0lNTUVESUFURUxZLAogICAgICAgICAgICAgICAgTm9uZTo6PCZJV2JlbUNvbnRleHQ+LAogICAgICAgICAgICApCiAgICAgICAgICAgIC5tYXBfZXJyKHxlfCBlLnRvX3N0cmluZygpKT8KICAgIH07CiAgICBsZXQgbXV0IG9iamVjdHMgPSBWZWM6Om5ldygpOwogICAgbG9vcCB7CiAgICAgICAgbGV0IG11dCBzbG90OiBbT3B0aW9uPElXYmVtQ2xhc3NPYmplY3Q+OyAxXSA9IFtOb25lXTsKICAgICAgICBsZXQgbXV0IHJldHVybmVkOiB1MzIgPSAwOwogICAgICAgIGxldCBociA9IHVuc2FmZSB7IGVudW1lcmF0b3IuTmV4dChXQkVNX0lORklOSVRFLCAmbXV0IHNsb3QsICZtdXQgcmV0dXJuZWQpIH07CiAgICAgICAgaWYgaHIuMCAhPSAwIHx8IHJldHVybmVkID09IDAgewogICAgICAgICAgICBicmVhazsKICAgICAgICB9CiAgICAgICAgaWYgbGV0IFNvbWUob2JqKSA9IHNsb3RbMF0udGFrZSgpIHsKICAgICAgICAgICAgb2JqZWN0cy5wdXNoKG9iaik7CiAgICAgICAgfQogICAgfQogICAgT2sob2JqZWN0cykKfQoKLy8vIOS4gOethiBXTUkg54mp5Lu26L2J54K654uA5oWL77yb5LiN5pivIFVTQiByb290IGh1YiDmmYLlm54gTm9uZeOAggojW2NmZyh3aW5kb3dzKV0KZm4gdG9fc3RhdGUob2JqOiAmSVdiZW1DbGFzc09iamVjdCkgLT4gT3B0aW9uPFVzYlBvd2VyU3RhdGU+IHsKICAgIGxldCBtdXQgbmFtZV92YXIgPSBnZXRfcHJvcGVydHkob2JqLCAiSW5zdGFuY2VOYW1lIikub2soKT87CiAgICBsZXQgbmFtZSA9IHZhcmlhbnRfc3RyaW5nKCZtdXQgbmFtZV92YXIpPzsKICAgIGlmICFuYW1lLnRvX3VwcGVyY2FzZSgpLmNvbnRhaW5zKFJPT1RfSFVCX01BUktFUikgewogICAgICAgIHJldHVybiBOb25lOwogICAgfQogICAgbGV0IG11dCBlbmFibGVfdmFyID0gZ2V0X3Byb3BlcnR5KG9iaiwgIkVuYWJsZSIpLm9rKCk/OwogICAgbGV0IGVuYWJsZSA9IHZhcmlhbnRfYm9vbCgmbXV0IGVuYWJsZV92YXIpLnVud3JhcF9vcihmYWxzZSk7CiAgICBTb21lKFVzYlBvd2VyU3RhdGUgewogICAgICAgIGluc3RhbmNlX25hbWU6IG5hbWUsCiAgICAgICAgZW5hYmxlLAogICAgfSkKfQoKLy8vIOaKiuS4gOWPsCByb290IGh1YiDnmoQgRW5hYmxlIOioreeCuiBgZW5hYmxlYOOAguWkseaVl+WbniBFcnLvvIjkuI3lvbHpn7/lhbbku5boo53nva7vvInjgIIKI1tjZmcod2luZG93cyldCnB1YiBmbiBzZXRfZW5hYmxlKGluc3RhbmNlX25hbWU6ICZzdHIsIGVuYWJsZTogYm9vbCkgLT4gUmVzdWx0PCgpLCBTdHJpbmc+IHsKICAgIGxldCBzZXJ2aWNlcyA9IGNvbm5lY3QoKT87CiAgICBsZXQgb2JqZWN0cyA9IHF1ZXJ5X2FsbCgmc2VydmljZXMpPzsKICAgIGZvciBvYmogaW4gJm9iamVjdHMgewogICAgICAgIGxldCBTb21lKHN0YXRlKSA9IHRvX3N0YXRlKG9iaikgZWxzZSB7CiAgICAgICAgICAgIGNvbnRpbnVlOwogICAgICAgIH07CiAgICAgICAgaWYgIXN0YXRlLmluc3RhbmNlX25hbWUuZXFfaWdub3JlX2FzY2lpX2Nhc2UoaW5zdGFuY2VfbmFtZSkgewogICAgICAgICAgICBjb250aW51ZTsKICAgICAgICB9CiAgICAgICAgaWYgc3RhdGUuZW5hYmxlID09IGVuYWJsZSB7CiAgICAgICAgICAgIHJldHVybiBPaygoKSk7CiAgICAgICAgfQogICAgICAgIGxldCB2YXIgPSBtYWtlX2Jvb2xfdmFyaWFudChlbmFibGUpOwogICAgICAgIGxldCAoX3dpZGUsIG5hbWUpID0gcGN3c3RyKCJFbmFibGUiKTsKICAgICAgICB1bnNhZmUgewogICAgICAgICAgICBvYmouUHV0KG5hbWUsIDAsICZ2YXIsIDApLm1hcF9lcnIofGV8IGUudG9fc3RyaW5nKCkpPzsKICAgICAgICAgICAgLy8gUHV0SW5zdGFuY2Ug55qE5peX5qiZ5Z6L5Yil5pivIFdCRU1fR0VORVJJQ19GTEFHX1RZUEXvvJsKICAgICAgICAgICAgLy8gV0JFTV9GTEFHX1VQREFURV9PTkxZ77yIPTHvvInmmK8gV0JFTV9DSEFOR0VfRkxBR19UWVBF77yM5Y+WIC4wIOi9ieWei+WIpeOAggogICAgICAgICAgICBzZXJ2aWNlcwogICAgICAgICAgICAgICAgLlB1dEluc3RhbmNlKAogICAgICAgICAgICAgICAgICAgIG9iaiwKICAgICAgICAgICAgICAgICAgICB3aW5kb3dzOjpXaW4zMjo6U3lzdGVtOjpXbWk6OldCRU1fR0VORVJJQ19GTEFHX1RZUEUoV0JFTV9GTEFHX1VQREFURV9PTkxZLjApLAogICAgICAgICAgICAgICAgICAgIE5vbmU6OjwmSVdiZW1Db250ZXh0PiwKICAgICAgICAgICAgICAgICAgICBOb25lLAogICAgICAgICAgICAgICAgKQogICAgICAgICAgICAgICAgLm1hcF9lcnIofGV8IGUudG9fc3RyaW5nKCkpPzsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIE9rKCgpKTsKICAgIH0KICAgIEVycihmb3JtYXQhKCLmib7kuI3liLAgVVNCIOijnee9riB7aW5zdGFuY2VfbmFtZX0iKSkKfQoKI1tjZmcobm90KHdpbmRvd3MpKV0KcHViIGZuIHNldF9lbmFibGUoX2luc3RhbmNlX25hbWU6ICZzdHIsIF9lbmFibGU6IGJvb2wpIC0+IFJlc3VsdDwoKSwgU3RyaW5nPiB7CiAgICBFcnIoIlVTQiDnnIHpm7vlg4XmlK/mj7QgV2luZG93cyIudG9fc3RyaW5nKCkpCn0KCi8vLyDmiorlhajpg6ggcm9vdCBodWIg55qE55yB6Zu76Zec5o6J77yIRW5hYmxlPWZhbHNl77yJ44CCCi8vLyDlm57lgrMgKOaIkOWKn+aUueS6huW5vuWPsCwg5aSx5pWX55qE6KOd572u5ZCN56ixKeOAggovLy8g5Y+q5ZyoIFdpbmRvd3Mg55So77yITGludXgg55qEIHJ1bl9vcCDmmK8gc3R1Yu+8ieOAggojW2FsbG93KGRlYWRfY29kZSldCnB1YiBmbiBkaXNhYmxlX2FsbCgpIC0+ICh1c2l6ZSwgVmVjPFN0cmluZz4pIHsKICAgIHNldF9hbGwoZmFsc2UpCn0KCi8vLyDmiorlhajpg6ggcm9vdCBodWIg55qE55yB6Zu75omT6ZaL77yIRW5hYmxlPXRydWXvvInjgIIKLy8vIOWbnuWCsyAo5oiQ5Yqf5pS55LqG5bm+5Y+wLCDlpLHmlZfnmoToo53nva7lkI3nqLEp44CCCi8vLyDlj6rlnKggV2luZG93cyDnlKjvvIhMaW51eCDnmoQgcnVuX29wIOaYryBzdHVi77yJ44CCCiNbYWxsb3coZGVhZF9jb2RlKV0KcHViIGZuIGVuYWJsZV9hbGwoKSAtPiAodXNpemUsIFZlYzxTdHJpbmc+KSB7CiAgICBzZXRfYWxsKHRydWUpCn0KCiNbYWxsb3coZGVhZF9jb2RlKV0KZm4gc2V0X2FsbChlbmFibGU6IGJvb2wpIC0+ICh1c2l6ZSwgVmVjPFN0cmluZz4pIHsKICAgIGxldCBzdGF0ZXMgPSBjYXB0dXJlKCk7CiAgICBsZXQgbXV0IGNoYW5nZWQgPSAwOwogICAgbGV0IG11dCBmYWlsZWQgPSBWZWM6Om5ldygpOwogICAgZm9yIHN0YXRlIGluIHN0YXRlcyB7CiAgICAgICAgaWYgc3RhdGUuZW5hYmxlID09IGVuYWJsZSB7CiAgICAgICAgICAgIGNvbnRpbnVlOwogICAgICAgIH0KICAgICAgICBtYXRjaCBzZXRfZW5hYmxlKCZzdGF0ZS5pbnN0YW5jZV9uYW1lLCBlbmFibGUpIHsKICAgICAgICAgICAgT2soKCkpID0+IGNoYW5nZWQgKz0gMSwKICAgICAgICAgICAgRXJyKF8pID0+IGZhaWxlZC5wdXNoKHN0YXRlLmluc3RhbmNlX25hbWUpLAogICAgICAgIH0KICAgIH0KICAgIChjaGFuZ2VkLCBmYWlsZWQpCn0KCi8vLyDkvp3lgpnku73pgoTljp/lkIToo53nva7nmoQgRW5hYmxl44CC5Zue5YKzICjmiJDlip/pgoTljp/lub7lj7AsIOWkseaVl+eahOijnee9ruWQjeeosSnjgIIKcHViIGZuIHJlc3RvcmUoc3RhdGVzOiAmW1VzYlBvd2VyU3RhdGVdKSAtPiAodXNpemUsIFZlYzxTdHJpbmc+KSB7CiAgICBsZXQgbXV0IGNoYW5nZWQgPSAwOwogICAgbGV0IG11dCBmYWlsZWQgPSBWZWM6Om5ldygpOwogICAgZm9yIHN0YXRlIGluIHN0YXRlcyB7CiAgICAgICAgbWF0Y2ggc2V0X2VuYWJsZSgmc3RhdGUuaW5zdGFuY2VfbmFtZSwgc3RhdGUuZW5hYmxlKSB7CiAgICAgICAgICAgIE9rKCgpKSA9PiBjaGFuZ2VkICs9IDEsCiAgICAgICAgICAgIEVycihfKSA9PiBmYWlsZWQucHVzaChzdGF0ZS5pbnN0YW5jZV9uYW1lLmNsb25lKCkpLAogICAgICAgIH0KICAgIH0KICAgIChjaGFuZ2VkLCBmYWlsZWQpCn0K
+//! USB 省電：逐 USB root hub 停用選擇性暫停。
+//!
+//! 走 `root\WMI` 的 `MSPower_DeviceEnable`（未公開的 WMI 類別，
+//! 沒有官方 API；optimizerDuck 的 UsbPowerService 也是走這條路）：
+//! - 查詢：`SELECT * FROM MSPower_DeviceEnable`（必須全選；
+//!   部分選取會讓 __PATH 為空，Put 會失敗）。
+//! - 只處理 InstanceName 包含 `USB\ROOT` 的 root hub。
+//! - `Enable` 屬性：Windows 是否可以為了省電關閉該裝置；
+//!   設為 false＝停用該裝置的省電。
+//!
+//! 全部操作 fail-open：查不到類別或寫入被拒絕時回空／記錄失敗，
+//! 不讓單一裝置的失敗拖垮整批。
+
+use serde::{Deserialize, Serialize};
+#[cfg(windows)]
+use std::sync::Once;
+#[cfg(windows)]
+use windows::Win32::Foundation::VARIANT_BOOL;
+#[cfg(windows)]
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoInitializeSecurity,
+    CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE,
+};
+#[cfg(windows)]
+use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
+#[cfg(windows)]
+use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VT_BSTR, VariantClear};
+#[cfg(windows)]
+use windows::Win32::System::Wmi::{
+    IEnumWbemClassObject, IWbemClassObject, IWbemContext, IWbemLocator, IWbemServices,
+    WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_FLAG_UPDATE_ONLY, WBEM_INFINITE,
+    WbemLocator,
+};
+#[cfg(windows)]
+use windows::core::{BSTR, PCWSTR};
+
+/// 一台 USB root hub 的省電狀態。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsbPowerState {
+    pub instance_name: String,
+    pub enable: bool,
+}
+
+/// 只在 Windows 用（Linux 的 run_op 是 stub，不走 USB 流程）。
+#[allow(dead_code)]
+const ROOT_HUB_MARKER: &str = "USB\\ROOT";
+
+#[cfg(windows)]
+static COM_INIT: Once = Once::new();
+
+#[cfg(windows)]
+fn ensure_com() {
+    COM_INIT.call_once(|| unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _ = CoInitializeSecurity(
+            None,
+            -1,
+            None,
+            None,
+            RPC_C_AUTHN_LEVEL_DEFAULT,
+            RPC_C_IMP_LEVEL_IMPERSONATE,
+            None,
+            EOAC_NONE,
+            None,
+        );
+    });
+}
+
+#[cfg(windows)]
+fn connect() -> Result<IWbemServices, String> {
+    ensure_com();
+    let locator: IWbemLocator =
+        unsafe { CoCreateInstance(&WbemLocator, None, CLSCTX_ALL).map_err(|e| e.to_string())? };
+    let services = unsafe {
+        locator
+            .ConnectServer(
+                &BSTR::from("ROOT\\WMI"),
+                &BSTR::from(""),
+                &BSTR::from(""),
+                &BSTR::from(""),
+                0,
+                &BSTR::from(""),
+                None::<&IWbemContext>,
+            )
+            .map_err(|e| e.to_string())?
+    };
+    unsafe {
+        CoSetProxyBlanket(
+            &services,
+            RPC_C_AUTHN_WINNT,
+            RPC_C_AUTHZ_NONE,
+            PCWSTR::null(),
+            RPC_C_AUTHN_LEVEL_DEFAULT,
+            RPC_C_IMP_LEVEL_IMPERSONATE,
+            None,
+            EOAC_NONE,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(services)
+}
+
+#[cfg(windows)]
+fn get_property(obj: &IWbemClassObject, name: &str) -> Result<VARIANT, String> {
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut var = unsafe { std::mem::zeroed::<VARIANT>() };
+    unsafe {
+        obj.Get(PCWSTR(wide.as_ptr()), 0, &mut var, None, None)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(var)
+}
+
+#[cfg(windows)]
+fn variant_string(var: &mut VARIANT) -> Option<String> {
+    let value = unsafe {
+        let inner = &var.Anonymous.Anonymous;
+        if inner.vt == VT_BSTR {
+            Some(inner.Anonymous.bstrVal.to_string())
+        } else {
+            None
+        }
+    };
+    unsafe {
+        let _ = VariantClear(var);
+    }
+    value
+}
+
+#[cfg(windows)]
+fn variant_bool(var: &mut VARIANT) -> Option<bool> {
+    let value = unsafe {
+        let inner = &var.Anonymous.Anonymous;
+        if inner.vt == VT_BOOL {
+            Some(inner.Anonymous.boolVal.0 != 0)
+        } else {
+            None
+        }
+    };
+    unsafe {
+        let _ = VariantClear(var);
+    }
+    value
+}
+
+#[cfg(windows)]
+fn make_bool_variant(value: bool) -> VARIANT {
+    let mut var = unsafe { std::mem::zeroed::<VARIANT>() };
+    unsafe {
+        (*var.Anonymous.Anonymous).vt = VT_BOOL;
+        (*var.Anonymous.Anonymous).Anonymous.boolVal = VARIANT_BOOL(if value { -1 } else { 0 });
+    }
+    var
+}
+
+#[cfg(windows)]
+fn pcwstr(name: &str) -> (Vec<u16>, PCWSTR) {
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let ptr = PCWSTR(wide.as_ptr());
+    (wide, ptr)
+}
+
+/// 讀取全部 USB root hub 的目前狀態。查不到時回空 Vec（fail-open）。
+#[cfg(windows)]
+pub fn capture() -> Vec<UsbPowerState> {
+    let Ok(services) = connect() else {
+        return Vec::new();
+    };
+    let Ok(objects) = query_all(&services) else {
+        return Vec::new();
+    };
+    objects.iter().filter_map(|obj| to_state(obj)).collect()
+}
+
+#[cfg(not(windows))]
+pub fn capture() -> Vec<UsbPowerState> {
+    Vec::new()
+}
+
+#[cfg(windows)]
+fn query_all(services: &IWbemServices) -> Result<Vec<IWbemClassObject>, String> {
+    let enumerator: IEnumWbemClassObject = unsafe {
+        services
+            .ExecQuery(
+                &BSTR::from("WQL"),
+                &BSTR::from("SELECT * FROM MSPower_DeviceEnable"),
+                WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
+                None::<&IWbemContext>,
+            )
+            .map_err(|e| e.to_string())?
+    };
+    let mut objects = Vec::new();
+    loop {
+        let mut slot: [Option<IWbemClassObject>; 1] = [None];
+        let mut returned: u32 = 0;
+        let hr = unsafe { enumerator.Next(WBEM_INFINITE, &mut slot, &mut returned) };
+        if hr.0 != 0 || returned == 0 {
+            break;
+        }
+        if let Some(obj) = slot[0].take() {
+            objects.push(obj);
+        }
+    }
+    Ok(objects)
+}
+
+/// 一筆 WMI 物件轉為狀態；不是 USB root hub 時回 None。
+#[cfg(windows)]
+fn to_state(obj: &IWbemClassObject) -> Option<UsbPowerState> {
+    let mut name_var = get_property(obj, "InstanceName").ok()?;
+    let name = variant_string(&mut name_var)?;
+    if !name.to_uppercase().contains(ROOT_HUB_MARKER) {
+        return None;
+    }
+    let mut enable_var = get_property(obj, "Enable").ok()?;
+    let enable = variant_bool(&mut enable_var).unwrap_or(false);
+    Some(UsbPowerState {
+        instance_name: name,
+        enable,
+    })
+}
+
+/// 把一台 root hub 的 Enable 設為 `enable`。失敗回 Err（不影響其他裝置）。
+#[cfg(windows)]
+pub fn set_enable(instance_name: &str, enable: bool) -> Result<(), String> {
+    let services = connect()?;
+    let objects = query_all(&services)?;
+    for obj in &objects {
+        let Some(state) = to_state(obj) else {
+            continue;
+        };
+        if !state.instance_name.eq_ignore_ascii_case(instance_name) {
+            continue;
+        }
+        if state.enable == enable {
+            return Ok(());
+        }
+        let var = make_bool_variant(enable);
+        let (_wide, name) = pcwstr("Enable");
+        unsafe {
+            obj.Put(name, 0, &var, 0).map_err(|e| e.to_string())?;
+            // PutInstance 的旗標型別是 WBEM_GENERIC_FLAG_TYPE；
+            // WBEM_FLAG_UPDATE_ONLY（=1）是 WBEM_CHANGE_FLAG_TYPE，取 .0 轉型別。
+            services
+                .PutInstance(
+                    obj,
+                    windows::Win32::System::Wmi::WBEM_GENERIC_FLAG_TYPE(WBEM_FLAG_UPDATE_ONLY.0),
+                    None::<&IWbemContext>,
+                    None,
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
+    Err(format!("找不到 USB 裝置 {instance_name}"))
+}
+
+#[cfg(not(windows))]
+pub fn set_enable(_instance_name: &str, _enable: bool) -> Result<(), String> {
+    Err("USB 省電僅支援 Windows".to_string())
+}
+
+/// 把全部 root hub 的省電關掉（Enable=false）。
+/// 回傳 (成功改了幾台, 失敗的裝置名稱)。
+/// 只在 Windows 用（Linux 的 run_op 是 stub）。
+#[allow(dead_code)]
+pub fn disable_all() -> (usize, Vec<String>) {
+    set_all(false)
+}
+
+/// 把全部 root hub 的省電打開（Enable=true）。
+/// 回傳 (成功改了幾台, 失敗的裝置名稱)。
+/// 只在 Windows 用（Linux 的 run_op 是 stub）。
+#[allow(dead_code)]
+pub fn enable_all() -> (usize, Vec<String>) {
+    set_all(true)
+}
+
+#[allow(dead_code)]
+fn set_all(enable: bool) -> (usize, Vec<String>) {
+    let states = capture();
+    let mut changed = 0;
+    let mut failed = Vec::new();
+    for state in states {
+        if state.enable == enable {
+            continue;
+        }
+        match set_enable(&state.instance_name, enable) {
+            Ok(()) => changed += 1,
+            Err(_) => failed.push(state.instance_name),
+        }
+    }
+    (changed, failed)
+}
+
+/// 依備份還原各裝置的 Enable。回傳 (成功還原幾台, 失敗的裝置名稱)。
+pub fn restore(states: &[UsbPowerState]) -> (usize, Vec<String>) {
+    let mut changed = 0;
+    let mut failed = Vec::new();
+    for state in states {
+        match set_enable(&state.instance_name, state.enable) {
+            Ok(()) => changed += 1,
+            Err(_) => failed.push(state.instance_name.clone()),
+        }
+    }
+    (changed, failed)
+}
