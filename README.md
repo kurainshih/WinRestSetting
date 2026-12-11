@@ -3,7 +3,7 @@
 純 Rust 的 Windows 設定工具，一個程式同時處理音量與螢幕亮度。
 
 - **音量**：逐程式音量與主音量，參考 [EarTrumpet](https://github.com/File-New-Project/EarTrumpet)，用 Windows Core Audio API（`IAudioSessionManager2` / `ISimpleAudioVolume` / `IAudioEndpointVolume`）整個以 Rust 重寫。
-- **螢幕**：逐螢幕亮度，參考 [Twinkle Tray](https://github.com/xanderfrangos/twinkle-tray)，用 DDC/CI（VCP `0x10`）整個以 Rust 重寫。
+- **螢幕**：逐螢幕亮度，參考 [Twinkle Tray](https://github.com/xanderfrangos/twinkle-tray)，外接螢幕用 DDC/CI（VCP `0x10`），筆電內建螢幕用 WMI（`WmiMonitorBrightness` / `WmiSetBrightness`），整個以 Rust 重寫。
 - **UI**：[GPUI 0.3](https://github.com/zed-industries/gpui)（Zed 的 UI 框架，2026-12-09 獨立發版，Windows 列為 first-class）。
 
 > 注意：GPUI 仍是 pre-1.0，API 可能在版本間 breaking change。本專案釘選 `gpui = 0.3.0`。
@@ -23,10 +23,10 @@ cargo run --release
 
 | 分頁 | 功能 |
 | --- | --- |
-| 音量 | 主音量、逐程式音量、靜音切換；每個項目用 − / ＋ 以 5% 步進調整 |
-| 螢幕亮度 | 逐螢幕亮度；每個螢幕用 − / ＋ 以 5% 步進調整 |
+| 音量 | 主音量、逐程式音量、靜音切換；拖曳滑桿調整，− / ＋ 以 5% 微調 |
+| 螢幕亮度 | 逐螢幕亮度；拖曳滑桿調整，− / ＋ 以 5% 微調 |
 
-設定會存在 `%APPDATA%\WinRestSetting\settings.json`。
+設定會存在 `%APPDATA%\WinRestSetting\settings.json`，啟動時會自動套用上次的音量與亮度。
 
 ## 架構
 
@@ -40,7 +40,8 @@ src/
 │   └── stub.rs        # 非 Windows 範例資料（供 UI 開發、編譯檢查）
 ├── display.rs         # 亮度 trait：DisplayController（平台分派）
 ├── display/
-│   ├── windows.rs     # DDC/CI 實作
+│   ├── windows.rs     # DDC/CI ＋ WMI 分派
+│   ├── wmi.rs         # WMI 內建螢幕亮度（WmiMonitorBrightness）
 │   └── stub.rs        # 非 Windows 範例資料
 └── settings.rs        # 設定持久化（JSON）
 ```
@@ -49,17 +50,15 @@ src/
 所以 `cargo check` 在 Linux 上也能跑，`cargo check --target x86_64-pc-windows-msvc`
 會檢查真正的 Windows 實作。
 
-## 已知限制（v0.1）
+## 已知限制（v0.2）
 
-- **調整方式是按鈕步進**，還沒有拖曳滑桿。GPUI 0.3 剛獨立出來，v0.1 先用可靠的 − / ＋ 按鈕，拖曳滑桿排入 v0.2。
-- **工作階段以 process id 識別**：同一 process 開多個音訊工作階段時，v0.1 會視為同一筆。
-- **亮度只走 DDC/CI**：不支援 DDC/CI 的螢幕（多數筆電內建螢幕、部分轉接器）會標示「不支援 DDC/CI」且無法調整；筆電內建螢幕的 WMI 亮度排入 v0.2。
-- **設定只存取、尚未自動套用**：啟動時不會自動把上次的音量 / 亮度寫回系統。
+- **工作階段以 process id 識別**：同一 process 開多個音訊工作階段時，v0.2 會視為同一筆。
+- **WMI 螢幕配對是啟發式**：WMI 沒有可靠的 HMONITOR 對應方式，第 N 台不支援 DDC 的螢幕對應第 N 個 WMI 亮度執行個體；極少數多內建螢幕或 InstanceName 不規則的機器可能對錯螢幕。
+- **拖曳時指標移出視窗**：滑桿拖曳中如果指標移出視窗，放開後可能要再點一下才結束拖曳狀態。
 - 沒有系統匣（tray）常駐、沒有開機啟動、沒有全域快捷鍵，這些都在路線圖。
 
 ## 路線圖
 
-- v0.2：拖曳滑桿、筆電內建螢幕 WMI 亮度、啟動時套用上次設定
 - v0.3：系統匣常駐、開機啟動、全域快捷鍵
 - v0.4：依 process / 螢幕的細部設定、音量正規化、亮度排程（依時間自動調暗）
 
