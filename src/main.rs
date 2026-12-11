@@ -14,6 +14,8 @@
 
 mod audio;
 mod display;
+mod normalize;
+mod schedule;
 mod settings;
 mod startup;
 mod tray;
