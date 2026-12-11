@@ -1,1 +1,222 @@
-Ly8hIFdpblJlc3RTZXR0aW5nIHYwLjYuMQovLyEKLy8hIOe0lCBSdXN0IOeahCBXaW5kb3dzIOioreWumuW3peWFt++8mgovLyEgLSDpn7Pph4/vvJrpgJDnqIvlvI/pn7Pph4/oiIfkuLvpn7Pph4/vvIzlj4PogIMgRWFyVHJ1bXBldO+8iFdpbmRvd3MgQ29yZSBBdWRpbyBBUEnvvIkKLy8hIC0g6J6i5bmV77ya6YCQ6J6i5bmV5Lqu5bqm77yM5Y+D6ICDIFR3aW5rbGUgVHJhee+8iEREQy9DSSwgVkNQIDB4MTDvvJvlhaflu7ronqLluZXotbAgV01J77yJCi8vISAtIOacgOS9s+WMlu+8j+iHquiogu+8muWPg+iAgyBvcHRpbWl6ZXJEdWNrIOeahOioreWumuWFp+Wuue+8jFJ1c3Qg6YeN5a+r77yI55m76YyE77yP5pyN5YuZ77yPCi8vISAgIOaOkueoi++8j+mbu+a6kOioiOeVq++8jOS4gOasoeaAp+Wll+eUqO+8jOmgkOioreS4jeWVn+WLle+8iQovLyEgLSBVSe+8mkdQVUkgMC4z77yIWmVkIOeahCBVSSDmoYbmnrbvvIkKLy8hCi8vISBXaW5kb3dzIOS4iuS9v+eUqOecn+Wvpuezu+e1sSBBUEnvvJvpnZ4gV2luZG93cyDlubPlj7Dkvb/nlKjnr4Tkvovos4fmlpnvvIwKLy8hIOiukyBVSSDoiIflsIjmoYjntZDmp4vlj6/ku6XlnKggTGludXgvbWFjT1Mg5LiK57eo6K2v44CB5qqi5p+l44CCCi8vIQovLyEgdjAuM++8muezu+e1seWMo+W4uOmnkOOAgemWi+apn+WVn+WLleOAgeWFqOWfn+W/q+aNt+mNteOAggovLyEg6Zec6ZaJ5Li76KaW56qX5LiN5pyD57WQ5p2f56iL5byP77yIYFF1aXRNb2RlOjpFeHBsaWNpdGDvvInvvIznqIvlvI/luLjpp5Dns7vntbHljKPvvIwKLy8hIOimgemboumWi+iri+eUqOWMo+mBuOWWruOAjOmboumWi+OAjeOAggovLyEKLy8hIHYwLjbvvJrmnIDkvbPljJbnrKwgMu+9njUg5om55YWo5YGa5a6M77yI6Ieq6KiCIEdhbWluZ++8i1N5c3RlbSAxNiDpoIXjgIHmnIDkvbPljJYgU2FmZSAzMu+8j01vZGVyYXRlIDI377yPUmlza3kgM++8mwovLyEg5Y+v6Kit5a6a5pyN5YuZ576k57WE5ouG5oiQIDYg6aCF77yMVUkg5YWxIDY3IOmghe+8ieOAggovLyEg5o+Q5qyK5pON5L2c6LWw5ZG95Luk5YiX5qih5byP77yaYC0tb3B0aW1pemUtYXBwbHkgPGlkPiA8b258b2ZmPmDjgIEKLy8hIGAtLW9wdGltaXplLWNob2ljZSA8aWQ+IDxpbmRleD5g44CBYC0tb3B0aW1pemUtcmV2ZXJ0IDxpZD5g44CBCi8vISBgLS1vcHRpbWl6ZS1yZXZlcnQtYWxsYO+8jOWft+ihjOWujOWNs+e1kOadn++8jOS4jemWiyBVSeOAggoKbW9kIGF1ZGlvOwptb2QgZGlzcGxheTsKbW9kIGVsZXZhdGU7Cm1vZCBub3JtYWxpemU7Cm1vZCBvcHRfY3VzdG9taXplOwptb2Qgb3B0X3RhYmxlOwptb2Qgb3B0aW1pemU7Cm1vZCBzY2hlZHVsZTsKbW9kIHNldHRpbmdzOwptb2Qgc3RhcnR1cDsKbW9kIHRyYXk7Cm1vZCB1aTsKbW9kIHVzYnBvd2VyOwoKdXNlIHN0ZDo6c3luYzo6e0FyYywgTXV0ZXgsIG1wc2N9Owp1c2Ugc3RkOjp0aW1lOjpEdXJhdGlvbjsKCnVzZSBncHVpOjp7CiAgICBBcHAsIEJvdW5kcywgRW50aXR5LCBRdWl0TW9kZSwgVGl0bGViYXJPcHRpb25zLCBXaW5kb3dCb3VuZHMsIFdpbmRvd09wdGlvbnMsIHByZWx1ZGU6OiosIHB4LAogICAgc2l6ZSwKfTsKdXNlIGdwdWlfcGxhdGZvcm06OmFwcGxpY2F0aW9uOwp1c2UgdHJheTo6e1RyYXlDb21tYW5kLCBUcmF5UmVxdWVzdH07Cgp0eXBlIFNoYXJlZEVudGl0eSA9IEFyYzxNdXRleDxPcHRpb248RW50aXR5PHVpOjpXaW5SZXN0QXBwPj4+PjsKCmZuIHJ1bl9vcHRpbWl6ZV9jbGkoYXJnczogJltTdHJpbmddKSAtPiBpMzIgewogICAgbGV0IHJlc3VsdCA9IG1hdGNoIGFyZ3NbMF0uYXNfc3RyKCkgewogICAgICAgICItLW9wdGltaXplLWFwcGx5IiBpZiBhcmdzLmxlbigpID49IDMgPT4gewogICAgICAgICAgICBsZXQgb24gPSBhcmdzWzJdID09ICJvbiI7CiAgICAgICAgICAgIC8vIOiHquiogumgheebruiIh+acgOS9s+WMlumgheebruWFseeUqCBpZCDlkb3lkI3nqbrplpPvvJrlhYjmib7oh6roqILvvIzmib7kuI3liLDlho3mib7mnIDkvbPljJbjgIIKICAgICAgICAgICAgaWYgb3B0aW1pemU6Oml0ZW1fYnlfaWQoJmFyZ3NbMV0pLmlzX3NvbWUoKSB7CiAgICAgICAgICAgICAgICBvcHRpbWl6ZTo6YXBwbHlfY3VzdG9taXplKCZhcmdzWzFdLCBvbikKICAgICAgICAgICAgfSBlbHNlIGlmIG9wdGltaXplOjpvcHRpbWl6ZV9pdGVtX2J5X2lkKCZhcmdzWzFdKS5pc19zb21lKCkgewogICAgICAgICAgICAgICAgaWYgb24gewogICAgICAgICAgICAgICAgICAgIG9wdGltaXplOjphcHBseV9vcHRpbWl6ZSgmYXJnc1sxXSkKICAgICAgICAgICAgICAgIH0gZWxzZSB7CiAgICAgICAgICAgICAgICAgICAgb3B0aW1pemU6OmFwcGx5X29wdGltaXplX29mZigmYXJnc1sxXSkKICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgfSBlbHNlIHsKICAgICAgICAgICAgICAgIEVycihmb3JtYXQhKCLmib7kuI3liLDpoIXnm67vvJp7fSIsIGFyZ3NbMV0pKQogICAgICAgICAgICB9CiAgICAgICAgfQogICAgICAgICItLW9wdGltaXplLWNob2ljZSIgaWYgYXJncy5sZW4oKSA+PSAzID0+IHsKICAgICAgICAgICAgbGV0IGluZGV4OiB1c2l6ZSA9IGFyZ3NbMl0ucGFyc2UoKS51bndyYXBfb3IodXNpemU6Ok1BWCk7CiAgICAgICAgICAgIGlmIG9wdGltaXplOjppdGVtX2J5X2lkKCZhcmdzWzFdKS5pc19zb21lKCkgewogICAgICAgICAgICAgICAgb3B0aW1pemU6OmFwcGx5X2Nob2ljZSgmYXJnc1sxXSwgaW5kZXgpCiAgICAgICAgICAgIH0gZWxzZSBpZiBvcHRpbWl6ZTo6b3B0aW1pemVfaXRlbV9ieV9pZCgmYXJnc1sxXSkuaXNfc29tZSgpIHsKICAgICAgICAgICAgICAgIG9wdGltaXplOjphcHBseV9vcHRpbWl6ZV9jaG9pY2UoJmFyZ3NbMV0sIGluZGV4KQogICAgICAgICAgICB9IGVsc2UgewogICAgICAgICAgICAgICAgRXJyKGZvcm1hdCEoIuaJvuS4jeWIsOmgheebru+8mnt9IiwgYXJnc1sxXSkpCiAgICAgICAgICAgIH0KICAgICAgICB9CiAgICAgICAgIi0tb3B0aW1pemUtcmV2ZXJ0IiBpZiBhcmdzLmxlbigpID49IDIgPT4gewogICAgICAgICAgICBpZiBvcHRpbWl6ZTo6aXRlbV9ieV9pZCgmYXJnc1sxXSkuaXNfc29tZSgpIHsKICAgICAgICAgICAgICAgIG9wdGltaXplOjpyZXZlcnRfY3VzdG9taXplKCZhcmdzWzFdKQogICAgICAgICAgICB9IGVsc2UgaWYgb3B0aW1pemU6Om9wdGltaXplX2l0ZW1fYnlfaWQoJmFyZ3NbMV0pLmlzX3NvbWUoKSB7CiAgICAgICAgICAgICAgICBvcHRpbWl6ZTo6cmV2ZXJ0X29wdGltaXplKCZhcmdzWzFdKQogICAgICAgICAgICB9IGVsc2UgewogICAgICAgICAgICAgICAgRXJyKGZvcm1hdCEoIuaJvuS4jeWIsOmgheebru+8mnt9IiwgYXJnc1sxXSkpCiAgICAgICAgICAgIH0KICAgICAgICB9CiAgICAgICAgIi0tb3B0aW1pemUtcmV2ZXJ0LWFsbCIgPT4gbWF0Y2ggb3B0aW1pemU6OnJldmVydF9hbGxfaXRlbXMoKSB7CiAgICAgICAgICAgIE9rKG4pID0+IE9rKGZvcm1hdCEoIuW3sumChOWOnyB7bn0g6aCFIikpLAogICAgICAgICAgICBFcnIoZSkgPT4gRXJyKGUpLAogICAgICAgIH0sCiAgICAgICAgXyA9PiBFcnIoIueUqOazle+8mi0tb3B0aW1pemUtYXBwbHkgPGlkPiA8b258b2ZmPiB8IC0tb3B0aW1pemUtY2hvaWNlIDxpZD4gPGluZGV4PiB8IC0tb3B0aW1pemUtcmV2ZXJ0IDxpZD4gfCAtLW9wdGltaXplLXJldmVydC1hbGwiLnRvX3N0cmluZygpKSwKICAgIH07CiAgICBtYXRjaCByZXN1bHQgewogICAgICAgIE9rKG1lc3NhZ2UpID0+IHsKICAgICAgICAgICAgcHJpbnRsbiEoInttZXNzYWdlfSIpOwogICAgICAgICAgICAwCiAgICAgICAgfQogICAgICAgIEVycihlKSA9PiB7CiAgICAgICAgICAgIGVwcmludGxuISgie2V9Iik7CiAgICAgICAgICAgIDEKICAgICAgICB9CiAgICB9Cn0KCmZuIG9wZW5fbWFpbl93aW5kb3coY3g6ICZtdXQgQXBwLCBzaGFyZWQ6ICZTaGFyZWRFbnRpdHksIHRyYXlfdHg6IG1wc2M6OlNlbmRlcjxUcmF5UmVxdWVzdD4pIHsKICAgIGxldCBib3VuZHMgPSBCb3VuZHM6OmNlbnRlcmVkKE5vbmUsIHNpemUocHgoNzYwLiksIHB4KDYwMC4pKSwgY3gpOwogICAgbGV0IHNoYXJlZCA9IHNoYXJlZC5jbG9uZSgpOwogICAgY3gub3Blbl93aW5kb3coCiAgICAgICAgV2luZG93T3B0aW9ucyB7CiAgICAgICAgICAgIHdpbmRvd19ib3VuZHM6IFNvbWUoV2luZG93Qm91bmRzOjpXaW5kb3dlZChib3VuZHMpKSwKICAgICAgICAgICAgdGl0bGViYXI6IFNvbWUoVGl0bGViYXJPcHRpb25zIHsKICAgICAgICAgICAgICAgIHRpdGxlOiBTb21lKCJXaW5SZXN0U2V0dGluZyIuaW50bygpKSwKICAgICAgICAgICAgICAgIGFwcGVhcnNfdHJhbnNwYXJlbnQ6IGZhbHNlLAogICAgICAgICAgICAgICAgdHJhZmZpY19saWdodF9wb3NpdGlvbjogTm9uZSwKICAgICAgICAgICAgfSksCiAgICAgICAgICAgIC4uRGVmYXVsdDo6ZGVmYXVsdCgpCiAgICAgICAgfSwKICAgICAgICBtb3ZlIHxfLCBjeHwgewogICAgICAgICAgICBjeC5uZXcofGN4fCB7CiAgICAgICAgICAgICAgICBsZXQgYXBwID0gdWk6OldpblJlc3RBcHA6Om5ldyhTb21lKHRyYXlfdHgpKTsKICAgICAgICAgICAgICAgICpzaGFyZWQubG9jaygpLnVud3JhcCgpID0gU29tZShjeC5lbnRpdHkoKSk7CiAgICAgICAgICAgICAgICBhcHAKICAgICAgICAgICAgfSkKICAgICAgICB9LAogICAgKQogICAgLmRldGFjaF9hbmRfbG9nX2VycihjeCk7Cn0KCmZuIG1haW4oKSB7CiAgICAvLyDmj5DmrIogaGVscGVyIOaooeW8j++8muWft+ihjOaMh+WumueahOacgOS9s+WMluaTjeS9nOW+jOWNs+e1kOadn++8jOS4jemWiyBVSeOAggogICAgbGV0IGFyZ3M6IFZlYzxTdHJpbmc+ID0gc3RkOjplbnY6OmFyZ3MoKS5jb2xsZWN0KCk7CiAgICBpZiBhcmdzLmxlbigpID49IDIgJiYgYXJnc1sxXS5zdGFydHNfd2l0aCgiLS1vcHRpbWl6ZS0iKSB7CiAgICAgICAgc3RkOjpwcm9jZXNzOjpleGl0KHJ1bl9vcHRpbWl6ZV9jbGkoJmFyZ3NbMS4uXSkpOwogICAgfQoKICAgIGFwcGxpY2F0aW9uKCkKICAgICAgICAud2l0aF9xdWl0X21vZGUoUXVpdE1vZGU6OkV4cGxpY2l0KQogICAgICAgIC5ydW4ofGN4OiAmbXV0IEFwcHwgewogICAgICAgICAgICBsZXQgdHJheV9oYW5kbGUgPSB0cmF5OjpzdGFydCgpOwogICAgICAgICAgICBsZXQgY21kX3J4ID0gdHJheV9oYW5kbGUuY29tbWFuZHM7CiAgICAgICAgICAgIGxldCByZXFfdHggPSB0cmF5X2hhbmRsZS5yZXF1ZXN0czsKICAgICAgICAgICAgbGV0IHNoYXJlZDogU2hhcmVkRW50aXR5ID0gQXJjOjpuZXcoTXV0ZXg6Om5ldyhOb25lKSk7CgogICAgICAgICAgICAvLyDoppbnqpfpl5zplonmmYLmuIXpmaQgZW50aXR5IOe0gOmMhO+8jGJyaWRnZSDmiY3nn6XpgZPopoHph43mlrDplovnqpfjgIIKICAgICAgICAgICAgLy8gU3Vic2NyaXB0aW9uIOW/hemgiOWcqOeoi+W8j+eUn+WRvemAseacn+WFp+S4gOebtOa0u+iRl++8jOWIu+aEjyBmb3JnZXTjgIIKICAgICAgICAgICAgbGV0IHNoYXJlZF9mb3JfY2xvc2UgPSBzaGFyZWQuY2xvbmUoKTsKICAgICAgICAgICAgY3gub25fd2luZG93X2Nsb3NlZChtb3ZlIHxfLCBffCAqc2hhcmVkX2Zvcl9jbG9zZS5sb2NrKCkudW53cmFwKCkgPSBOb25lKQogICAgICAgICAgICAgICAgLmRldGFjaCgpOwoKICAgICAgICAgICAgb3Blbl9tYWluX3dpbmRvdyhjeCwgJnNoYXJlZCwgcmVxX3R4LmNsb25lKCkpOwogICAgICAgICAgICBjeC5hY3RpdmF0ZSh0cnVlKTsKCiAgICAgICAgICAgIC8vIEJyaWRnZe+8muaKiuWMo+Wft+ihjOe3kueahOWRveS7pOi9iemAsiBHUFVJ44CC5q+PIDEwMG1zIOi8quipouS4gOasoeOAggogICAgICAgICAgICBsZXQgc2hhcmVkX2Zvcl9icmlkZ2UgPSBzaGFyZWQuY2xvbmUoKTsKICAgICAgICAgICAgY3guc3Bhd24oYXN5bmMgbW92ZSB8Y3h8IHsKICAgICAgICAgICAgICAgIGxvb3AgewogICAgICAgICAgICAgICAgICAgIHdoaWxlIGxldCBPayhjbWQpID0gY21kX3J4LnRyeV9yZWN2KCkgewogICAgICAgICAgICAgICAgICAgICAgICBtYXRjaCBjbWQgewogICAgICAgICAgICAgICAgICAgICAgICAgICAgVHJheUNvbW1hbmQ6OlF1aXQgPT4gewogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGxldCBfID0gcmVxX3R4LnNlbmQoVHJheVJlcXVlc3Q6OlNodXRkb3duKTsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBjeC51cGRhdGUofGN4fCBjeC5xdWl0KCkpOwogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIHJldHVybjsKICAgICAgICAgICAgICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgIFRyYXlDb21tYW5kOjpUb2dnbGVXaW5kb3cgPT4gewogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGlmIHRyYXk6Om1haW5fd2luZG93X3Zpc2libGUoKSB7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIHRyYXk6OmhpZGVfbWFpbl93aW5kb3coKTsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB9IGVsc2UgaWYgdHJheTo6bWFpbl93aW5kb3dfZXhpc3RzKCkgewogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB0cmF5OjpzaG93X21haW5fd2luZG93KCk7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgfSBlbHNlIHsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgbGV0IHNoYXJlZCA9IHNoYXJlZF9mb3JfYnJpZGdlLmNsb25lKCk7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGxldCByZXFfdHggPSByZXFfdHguY2xvbmUoKTsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgY3gudXBkYXRlKHxjeHwgewogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgb3Blbl9tYWluX3dpbmRvdyhjeCwgJnNoYXJlZCwgcmVxX3R4KTsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgfSk7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgICAgICAgICAgICAgICAgVHJheUNvbW1hbmQ6OlNob3dXaW5kb3cgPT4gewogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGlmIHRyYXk6Om1haW5fd2luZG93X2V4aXN0cygpIHsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgdHJheTo6c2hvd19tYWluX3dpbmRvdygpOwogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIH0gZWxzZSB7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGxldCBzaGFyZWQgPSBzaGFyZWRfZm9yX2JyaWRnZS5jbG9uZSgpOwogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBsZXQgcmVxX3R4ID0gcmVxX3R4LmNsb25lKCk7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGN4LnVwZGF0ZSh8Y3h8IHsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIG9wZW5fbWFpbl93aW5kb3coY3gsICZzaGFyZWQsIHJlcV90eCk7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIH0pOwogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgIFRyYXlDb21tYW5kOjpIaWRlV2luZG93ID0+IHsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB0cmF5OjpoaWRlX21haW5fd2luZG93KCk7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgICAgICAgICAgICBUcmF5Q29tbWFuZDo6UmVmcmVzaCA9PiB7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaWYgbGV0IFNvbWUoZW50aXR5KSA9IHNoYXJlZF9mb3JfYnJpZGdlLmxvY2soKS51bndyYXAoKS5jbG9uZSgpIHsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgY3gudXBkYXRlX2VudGl0eSgmZW50aXR5LCB8YXBwLCBjeHwgewogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgYXBwLnJlZnJlc2goKTsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGN4Lm5vdGlmeSgpOwogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB9KTsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgICAgICAgICAgICBUcmF5Q29tbWFuZDo6U3RhcnR1cENoYW5nZWQoZW5hYmxlZCkgPT4gewogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGlmIGxldCBTb21lKGVudGl0eSkgPSBzaGFyZWRfZm9yX2JyaWRnZS5sb2NrKCkudW53cmFwKCkuY2xvbmUoKSB7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGN4LnVwZGF0ZV9lbnRpdHkoJmVudGl0eSwgfGFwcCwgY3h8IHsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGFwcC5zZXRfc3RhcnR1cF9lbmFibGVkKGVuYWJsZWQpOwogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgY3gubm90aWZ5KCk7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIH0pOwogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgIFRyYXlDb21tYW5kOjpTdGF0dXMobWVzc2FnZSkgPT4gewogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGlmIGxldCBTb21lKGVudGl0eSkgPSBzaGFyZWRfZm9yX2JyaWRnZS5sb2NrKCkudW53cmFwKCkuY2xvbmUoKSB7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGN4LnVwZGF0ZV9lbnRpdHkoJmVudGl0eSwgfGFwcCwgY3h8IHsKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGFwcC5zZXRfc3RhdHVzKG1lc3NhZ2UpOwogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgY3gubm90aWZ5KCk7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIH0pOwogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgICAgICBjeC5iYWNrZ3JvdW5kX2V4ZWN1dG9yKCkKICAgICAgICAgICAgICAgICAgICAgICAgLnRpbWVyKER1cmF0aW9uOjpmcm9tX21pbGxpcygxMDApKQogICAgICAgICAgICAgICAgICAgICAgICAuYXdhaXQ7CiAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0pCiAgICAgICAgICAgIC5kZXRhY2goKTsKICAgICAgICB9KTsKfQo=
+//! WinRestSetting v0.6.1
+//!
+//! 純 Rust 的 Windows 設定工具：
+//! - 音量：逐程式音量與主音量，參考 EarTrumpet（Windows Core Audio API）
+//! - 螢幕：逐螢幕亮度，參考 Twinkle Tray（DDC/CI, VCP 0x10；內建螢幕走 WMI）
+//! - 最佳化／自訂：參考 optimizerDuck 的設定內容，Rust 重寫（登錄／服務／
+//!   排程／電源計畫，一次性套用，預設不啟動）
+//! - UI：GPUI 0.3（Zed 的 UI 框架）
+//!
+//! Windows 上使用真實系統 API；非 Windows 平台使用範例資料，
+//! 讓 UI 與專案結構可以在 Linux/macOS 上編譯、檢查。
+//!
+//! v0.3：系統匣常駐、開機啟動、全域快捷鍵。
+//! 關閉主視窗不會結束程式（`QuitMode::Explicit`），程式常駐系統匣，
+//! 要離開請用匣選單「離開」。
+//!
+//! v0.6：最佳化第 2～5 批全做完（自訂 Gaming＋System 16 項、最佳化 Safe 32／Moderate 27／Risky 3；
+//! 可設定服務群組拆成 6 項，UI 共 67 項）。
+//! 提權操作走命令列模式：`--optimize-apply <id> <on|off>`、
+//! `--optimize-choice <id> <index>`、`--optimize-revert <id>`、
+//! `--optimize-revert-all`，執行完即結束，不開 UI。
+
+mod audio;
+mod display;
+mod elevate;
+mod normalize;
+mod opt_customize;
+mod opt_table;
+mod optimize;
+mod schedule;
+mod settings;
+mod startup;
+mod tray;
+mod ui;
+mod usbpower;
+
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use gpui::{
+    App, Bounds, Entity, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px,
+    size,
+};
+use gpui_platform::application;
+use tray::{TrayCommand, TrayRequest};
+
+type SharedEntity = Arc<Mutex<Option<Entity<ui::WinRestApp>>>>;
+
+fn run_optimize_cli(args: &[String]) -> i32 {
+    let result = match args[0].as_str() {
+        "--optimize-apply" if args.len() >= 3 => {
+            let on = args[2] == "on";
+            // 自訂項目與最佳化項目共用 id 命名空間：先找自訂，找不到再找最佳化。
+            if optimize::item_by_id(&args[1]).is_some() {
+                optimize::apply_customize(&args[1], on)
+            } else if optimize::optimize_item_by_id(&args[1]).is_some() {
+                if on {
+                    optimize::apply_optimize(&args[1])
+                } else {
+                    optimize::apply_optimize_off(&args[1])
+                }
+            } else {
+                Err(format!("找不到項目：{}", args[1]))
+            }
+        }
+        "--optimize-choice" if args.len() >= 3 => {
+            let index: usize = args[2].parse().unwrap_or(usize::MAX);
+            if optimize::item_by_id(&args[1]).is_some() {
+                optimize::apply_choice(&args[1], index)
+            } else if optimize::optimize_item_by_id(&args[1]).is_some() {
+                optimize::apply_optimize_choice(&args[1], index)
+            } else {
+                Err(format!("找不到項目：{}", args[1]))
+            }
+        }
+        "--optimize-revert" if args.len() >= 2 => {
+            if optimize::item_by_id(&args[1]).is_some() {
+                optimize::revert_customize(&args[1])
+            } else if optimize::optimize_item_by_id(&args[1]).is_some() {
+                optimize::revert_optimize(&args[1])
+            } else {
+                Err(format!("找不到項目：{}", args[1]))
+            }
+        }
+        "--optimize-revert-all" => match optimize::revert_all_items() {
+            Ok(n) => Ok(format!("已還原 {n} 項")),
+            Err(e) => Err(e),
+        },
+        _ => Err("用法：--optimize-apply <id> <on|off> | --optimize-choice <id> <index> | --optimize-revert <id> | --optimize-revert-all".to_string()),
+    };
+    match result {
+        Ok(message) => {
+            println!("{message}");
+            0
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
+fn open_main_window(cx: &mut App, shared: &SharedEntity, tray_tx: mpsc::Sender<TrayRequest>) {
+    let bounds = Bounds::centered(None, size(px(760.), px(600.)), cx);
+    let shared = shared.clone();
+    cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitlebarOptions {
+                title: Some("WinRestSetting".into()),
+                appears_transparent: false,
+                traffic_light_position: None,
+            }),
+            ..Default::default()
+        },
+        move |_, cx| {
+            cx.new(|cx| {
+                let app = ui::WinRestApp::new(Some(tray_tx));
+                *shared.lock().unwrap() = Some(cx.entity());
+                app
+            })
+        },
+    )
+    .detach_and_log_err(cx);
+}
+
+fn main() {
+    // 提權 helper 模式：執行指定的最佳化操作後即結束，不開 UI。
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() >= 2 && args[1].starts_with("--optimize-") {
+        std::process::exit(run_optimize_cli(&args[1..]));
+    }
+
+    application()
+        .with_quit_mode(QuitMode::Explicit)
+        .run(|cx: &mut App| {
+            let tray_handle = tray::start();
+            let cmd_rx = tray_handle.commands;
+            let req_tx = tray_handle.requests;
+            let shared: SharedEntity = Arc::new(Mutex::new(None));
+
+            // 視窗關閉時清除 entity 紀錄，bridge 才知道要重新開窗。
+            // Subscription 必須在程式生命週期內一直活著，刻意 forget。
+            let shared_for_close = shared.clone();
+            cx.on_window_closed(move |_, _| *shared_for_close.lock().unwrap() = None)
+                .detach();
+
+            open_main_window(cx, &shared, req_tx.clone());
+            cx.activate(true);
+
+            // Bridge：把匣執行緒的命令轉進 GPUI。每 100ms 輪詢一次。
+            let shared_for_bridge = shared.clone();
+            cx.spawn(async move |cx| {
+                loop {
+                    while let Ok(cmd) = cmd_rx.try_recv() {
+                        match cmd {
+                            TrayCommand::Quit => {
+                                let _ = req_tx.send(TrayRequest::Shutdown);
+                                cx.update(|cx| cx.quit());
+                                return;
+                            }
+                            TrayCommand::ToggleWindow => {
+                                if tray::main_window_visible() {
+                                    tray::hide_main_window();
+                                } else if tray::main_window_exists() {
+                                    tray::show_main_window();
+                                } else {
+                                    let shared = shared_for_bridge.clone();
+                                    let req_tx = req_tx.clone();
+                                    cx.update(|cx| {
+                                        open_main_window(cx, &shared, req_tx);
+                                    });
+                                }
+                            }
+                            TrayCommand::ShowWindow => {
+                                if tray::main_window_exists() {
+                                    tray::show_main_window();
+                                } else {
+                                    let shared = shared_for_bridge.clone();
+                                    let req_tx = req_tx.clone();
+                                    cx.update(|cx| {
+                                        open_main_window(cx, &shared, req_tx);
+                                    });
+                                }
+                            }
+                            TrayCommand::HideWindow => {
+                                tray::hide_main_window();
+                            }
+                            TrayCommand::Refresh => {
+                                if let Some(entity) = shared_for_bridge.lock().unwrap().clone() {
+                                    cx.update_entity(&entity, |app, cx| {
+                                        app.refresh();
+                                        cx.notify();
+                                    });
+                                }
+                            }
+                            TrayCommand::StartupChanged(enabled) => {
+                                if let Some(entity) = shared_for_bridge.lock().unwrap().clone() {
+                                    cx.update_entity(&entity, |app, cx| {
+                                        app.set_startup_enabled(enabled);
+                                        cx.notify();
+                                    });
+                                }
+                            }
+                            TrayCommand::Status(message) => {
+                                if let Some(entity) = shared_for_bridge.lock().unwrap().clone() {
+                                    cx.update_entity(&entity, |app, cx| {
+                                        app.set_status(message);
+                                        cx.notify();
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(100))
+                        .await;
+                }
+            })
+            .detach();
+        });
+}
