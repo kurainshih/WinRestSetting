@@ -5,6 +5,7 @@
 - **音量**：逐程式音量與主音量，參考 [EarTrumpet](https://github.com/File-New-Project/EarTrumpet)，用 Windows Core Audio API（`IAudioSessionManager2` / `ISimpleAudioVolume` / `IAudioEndpointVolume`）整個以 Rust 重寫。
 - **螢幕**：逐螢幕亮度，參考 [Twinkle Tray](https://github.com/xanderfrangos/twinkle-tray)，外接螢幕用 DDC/CI（VCP `0x10`），筆電內建螢幕用 WMI（`WmiMonitorBrightness` / `WmiSetBrightness`），整個以 Rust 重寫。
 - **UI**：[GPUI 0.3](https://github.com/zed-industries/gpui)（Zed 的 UI 框架，2026-12-09 獨立發版，Windows 列為 first-class）。
+- **系統匣**：關閉主視窗後程式常駐系統匣，點匣圖示或右鍵選單操作；支援開機啟動（HKCU Run 登錄機碼）與全域快捷鍵（Ctrl+Alt+↑/↓ 音量、Ctrl+Alt+M 靜音、Ctrl+Alt+Shift+↑/↓ 亮度）。
 
 > 注意：GPUI 仍是 pre-1.0，API 可能在版本間 breaking change。本專案釘選 `gpui = 0.3.0`。
 
@@ -28,6 +29,8 @@ cargo run --release
 
 設定會存在 `%APPDATA%\WinRestSetting\settings.json`，啟動時會自動套用上次的音量與亮度。
 
+關閉主視窗不會結束程式，程式會常駐在系統匣；點一下匣圖示可再顯示主視窗，右鍵選單有音量／亮度／靜音／開機啟動／離開。要完全結束請用匣選單「離開」。
+
 ## 架構
 
 ```
@@ -43,14 +46,23 @@ src/
 │   ├── windows.rs     # DDC/CI ＋ WMI 分派
 │   ├── wmi.rs         # WMI 內建螢幕亮度（WmiMonitorBrightness）
 │   └── stub.rs        # 非 Windows 範例資料
-└── settings.rs        # 設定持久化（JSON）
+├── settings.rs        # 設定持久化（JSON）
+├── startup.rs         # 開機啟動（HKCU Run 登錄機碼）
+└── tray.rs            # 系統匣＋全域快捷鍵（背景執行緒，與 GPUI 用 channel 溝通）
 ```
 
 平台相關程式碼全部用 `#[cfg(windows)]` 隔離，非 Windows 平台用 stub 取代，
 所以 `cargo check` 在 Linux 上也能跑，`cargo check --target x86_64-pc-windows-msvc`
 會檢查真正的 Windows 實作。
 
-## 已知限制（v0.2）
+## 已知限制（v0.3）
+
+- **系統匣圖示是程式內畫的簡易喇叭圖**，還沒有正式設計的 icon。
+- **全域快捷鍵可能衝突**：部分 Intel 內顯驅動佔用 Ctrl+Alt+方向鍵做螢幕旋轉，註冊失敗時狀態列會提示；自訂快捷鍵排入 v0.4。
+- **視窗隱藏走 Win32 `ShowWindow`**，用視窗標題找 HWND；GPUI 0.3 尚未提供官方的視窗隱藏 API。
+- 沒有開機啟動以外的常駐設定（例如開機時不顯示主視窗），排入 v0.4。
+
+## 已知限制（v0.2，仍適用）
 
 - **工作階段以 process id 識別**：同一 process 開多個音訊工作階段時，v0.2 會視為同一筆。
 - **WMI 螢幕配對是啟發式**：WMI 沒有可靠的 HMONITOR 對應方式，第 N 台不支援 DDC 的螢幕對應第 N 個 WMI 亮度執行個體；極少數多內建螢幕或 InstanceName 不規則的機器可能對錯螢幕。
@@ -59,8 +71,7 @@ src/
 
 ## 路線圖
 
-- v0.3：系統匣常駐、開機啟動、全域快捷鍵
-- v0.4：依 process / 螢幕的細部設定、音量正規化、亮度排程（依時間自動調暗）
+- v0.4：自訂全域快捷鍵、依 process / 螢幕的細部設定、音量正規化、亮度排程（依時間自動調暗）
 
 ## 開發
 
