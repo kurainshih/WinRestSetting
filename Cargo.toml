@@ -1,1 +1,45 @@
-W3BhY2thZ2VdCm5hbWUgPSAid2luLXJlc3Qtc2V0dGluZyIKdmVyc2lvbiA9ICIwLjYuMSIKZWRpdGlvbiA9ICIyMDI0IgpkZXNjcmlwdGlvbiA9ICJXaW5kb3dzIOioreWumuW3peWFt++8iOe0lCBSdXN077yJ77ya6YCQ56iL5byP6Z+z6YeP77yIRWFyVHJ1bXBldCDpoqjmoLzvvInjgIHonqLluZXkuq7luqbvvIhUd2lua2xlIFRyYXkg6aKo5qC877yJ6IiH5pyA5L2z5YyW77yP6Ieq6KiC77yIb3B0aW1pemVyRHVjayDpoqjmoLzvvIxSdXN0IOmHjeWvq++8ie+8jEdQVUkg5LuL6Z2iIgpsaWNlbnNlID0gIk1JVCIKcmVwb3NpdG9yeSA9ICJodHRwczovL2dpdGh1Yi5jb20va3VyYWluc2hpaC9XaW5SZXN0U2V0dGluZyIKCltbYmluXV0KbmFtZSA9ICJ3aW4tcmVzdC1zZXR0aW5nIgpwYXRoID0gInNyYy9tYWluLnJzIgoKW2RlcGVuZGVuY2llc10KZ3B1aSA9ICIwLjMuMCIKZ3B1aV9wbGF0Zm9ybSA9IHsgdmVyc2lvbiA9ICIwLjMuMCIsIGZlYXR1cmVzID0gWyJmb250LWtpdCIsICJ3YXlsYW5kIiwgIngxMSJdIH0Kc2VyZGUgPSB7IHZlcnNpb24gPSAiMSIsIGZlYXR1cmVzID0gWyJkZXJpdmUiXSB9CnNlcmRlX2pzb24gPSAiMSIKClt0YXJnZXQuJ2NmZyh3aW5kb3dzKScuZGVwZW5kZW5jaWVzXQpnbG9iYWwtaG90a2V5ID0gIjAuMTEuMCIKdHJheS1pY29uID0gIjAuMjguMCIKd2luZG93cyA9IHsgdmVyc2lvbiA9ICIwLjYyIiwgZmVhdHVyZXMgPSBbCiAgICAiV2luMzJfRm91bmRhdGlvbiIsCiAgICAiV2luMzJfR3JhcGhpY3NfR2RpIiwKICAgICJXaW4zMl9EZXZpY2VzX0Rpc3BsYXkiLAogICAgIldpbjMyX01lZGlhX0F1ZGlvIiwKICAgICJXaW4zMl9NZWRpYV9BdWRpb19FbmRwb2ludHMiLAogICAgIldpbjMyX1N5c3RlbV9Db20iLAogICAgIldpbjMyX1N5c3RlbV9Db21fU3RydWN0dXJlZFN0b3JhZ2UiLAogICAgIldpbjMyX1N5c3RlbV9UaHJlYWRpbmciLAogICAgIldpbjMyX1N5c3RlbV9XbWkiLAogICAgIldpbjMyX1NlY3VyaXR5IiwKICAgICJXaW4zMl9TeXN0ZW1fT2xlIiwKICAgICJXaW4zMl9TeXN0ZW1fUnBjIiwKICAgICJXaW4zMl9TeXN0ZW1fVmFyaWFudCIsCiAgICAiV2luMzJfVUlfV2luZG93c0FuZE1lc3NhZ2luZyIsCiAgICAiV2luMzJfU3lzdGVtX1N5c3RlbUluZm9ybWF0aW9uIiwKICAgICJXaW4zMl9TeXN0ZW1fU2VydmljZXMiLAogICAgIldpbjMyX1VJX1NoZWxsIiwKXSB9CndpbnJlZyA9ICIwLjU2LjAiCgpbcHJvZmlsZS5yZWxlYXNlXQpsdG8gPSB0cnVlCmNvZGVnZW4tdW5pdHMgPSAxCg==
+[package]
+name = "win-rest-setting"
+version = "0.6.1"
+edition = "2024"
+description = "Windows 設定工具（純 Rust）：逐程式音量（EarTrumpet 風格）、螢幕亮度（Twinkle Tray 風格）與最佳化／自訂（optimizerDuck 風格，Rust 重寫），GPUI 介面"
+license = "MIT"
+repository = "https://github.com/kurainshih/WinRestSetting"
+
+[[bin]]
+name = "win-rest-setting"
+path = "src/main.rs"
+
+[dependencies]
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+global-hotkey = "0.11.0"
+tray-icon = "0.28.0"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Devices_Display",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Threading",
+    "Win32_System_Wmi",
+    "Win32_Security",
+    "Win32_System_Ole",
+    "Win32_System_Rpc",
+    "Win32_System_Variant",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_SystemInformation",
+    "Win32_System_Services",
+    "Win32_UI_Shell",
+] }
+winreg = "0.56.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
