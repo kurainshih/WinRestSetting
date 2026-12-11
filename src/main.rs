@@ -1,4 +1,4 @@
-//! WinRestSetting v0.1.0
+//! WinRestSetting v0.2.0
 //!
 //! 純 Rust 的 Windows 設定工具：
 //! - 音量：逐程式音量與主音量，參考 EarTrumpet（Windows Core Audio API）
