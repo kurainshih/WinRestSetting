@@ -1,6 +1,6 @@
 [package]
 name = "win-rest-setting"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Windows 設定工具（純 Rust）：逐程式音量（EarTrumpet 風格）與螢幕亮度（Twinkle Tray 風格），GPUI 介面"
 license = "MIT"
@@ -17,6 +17,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]
+global-hotkey = "0.11.0"
+tray-icon = "0.28.0"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
@@ -31,7 +33,9 @@ windows = { version = "0.62", features = [
     "Win32_System_Ole",
     "Win32_System_Rpc",
     "Win32_System_Variant",
+    "Win32_UI_WindowsAndMessaging",
 ] }
+winreg = "0.56.0"
 
 [profile.release]
 lto = true
