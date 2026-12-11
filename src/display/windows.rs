@@ -1,6 +1,15 @@
-//! Windows DDC/CI 實作（Twinkle Tray 風格）。
+//! Windows DDC/CI 實作（Twinkle Tray 風格），外加 WMI 內建螢幕亮度。
+//!
+//! 外接螢幕走 DDC/CI；DDC/CI 讀不到亮度的螢幕（通常是筆電內建螢幕），
+//! 改用 WMI `WmiMonitorBrightness` 讀、`WmiSetBrightness` 寫，
+//! 依列舉順序配對（見 `monitors`）。
 
-use super::{DisplayController, DisplayError, DisplayResult, Monitor, clamp_brightness};
+#[path = "wmi.rs"]
+mod wmi;
+
+use super::{
+    BrightnessSource, DisplayController, DisplayError, DisplayResult, Monitor, clamp_brightness,
+};
 use windows::Win32::Devices::Display::{
     DestroyPhysicalMonitors, GetNumberOfPhysicalMonitorsFromHMONITOR,
     GetPhysicalMonitorsFromHMONITOR, GetVCPFeatureAndVCPFeatureReply, PHYSICAL_MONITOR,
@@ -67,6 +76,9 @@ fn read_physical_monitor(handle: HANDLE, name: String, index: usize) -> Monitor 
             brightness: 0,
             max_brightness: 100,
             supports_ddc: false,
+            supports_wmi: false,
+            source: BrightnessSource::Ddc,
+            wmi_instance: None,
         };
     }
     Monitor {
@@ -75,6 +87,9 @@ fn read_physical_monitor(handle: HANDLE, name: String, index: usize) -> Monitor 
         brightness: current.min(maximum),
         max_brightness: maximum,
         supports_ddc: true,
+        supports_wmi: false,
+        source: BrightnessSource::Ddc,
+        wmi_instance: None,
     }
 }
 
@@ -155,36 +170,74 @@ impl DisplayController for WindowsDisplayController {
                 let _ = DestroyPhysicalMonitors(&mut physical);
             }
         }
+        // DDC/CI 讀不到的螢幕，試著用 WMI 亮度補上（通常是筆電內建螢幕）。
+        // WMI 沒有可靠的 HMONITOR 對應方式，v0.2 以列舉順序配對：
+        // 第 N 台不支援 DDC 的螢幕，對應第 N 個 WMI 亮度執行個體。
+        // WMI 查不到或失敗時，這些螢幕維持「不支援」。
+        if monitors.iter().any(|m| !m.supports_ddc) {
+            if let Ok(wmi_monitors) = wmi::list_brightness() {
+                let mut wmi_index = 0usize;
+                for monitor in monitors.iter_mut() {
+                    if monitor.supports_ddc {
+                        continue;
+                    }
+                    if let Some(wmi) = wmi_monitors.get(wmi_index) {
+                        monitor.brightness = wmi.current_brightness as u32;
+                        monitor.max_brightness = 100;
+                        monitor.supports_wmi = true;
+                        monitor.source = BrightnessSource::Wmi;
+                        monitor.wmi_instance = Some(wmi.instance_name.clone());
+                    }
+                    wmi_index += 1;
+                }
+            }
+        }
         Ok(monitors)
     }
 
     fn set_brightness(&self, id: &str, value: u32) -> DisplayResult<()> {
-        let index = parse_index(id)?;
         let percent = clamp_brightness(value);
-        with_physical_monitor(index, |handle| {
-            // 先讀最大值，把 0~100 換算成 DDC 原始值。
-            let mut current: u32 = 0;
-            let mut maximum: u32 = 100;
-            let ok = unsafe {
-                GetVCPFeatureAndVCPFeatureReply(
-                    handle,
-                    VCP_BRIGHTNESS,
-                    None,
-                    &mut current,
-                    Some(&mut maximum),
-                )
-            };
-            if ok == 0 || maximum == 0 {
-                return Err(DisplayError("此螢幕不支援 DDC/CI 亮度調整".to_string()));
+        // 先查這台螢幕走哪條路徑（DDC 還是 WMI）。
+        let target = self
+            .monitors()?
+            .into_iter()
+            .find(|m| m.id == id)
+            .ok_or_else(|| DisplayError(format!("找不到編號為 {id} 的螢幕")))?;
+        match target.source {
+            BrightnessSource::Wmi => {
+                let instance = target
+                    .wmi_instance
+                    .ok_or_else(|| DisplayError("此螢幕沒有 WMI 亮度執行個體".to_string()))?;
+                wmi::set_brightness(&instance, percent as u8)
             }
-            let raw = percent * maximum / 100;
-            let ok = unsafe { SetVCPFeature(handle, VCP_BRIGHTNESS, raw) };
-            if ok == 0 {
-                return Err(DisplayError(
-                    "設定亮度失敗（DDC/CI 被螢幕拒絕）".to_string(),
-                ));
+            BrightnessSource::Ddc => {
+                let index = parse_index(id)?;
+                with_physical_monitor(index, |handle| {
+                    // 先讀最大值，把 0~100 換算成 DDC 原始值。
+                    let mut current: u32 = 0;
+                    let mut maximum: u32 = 100;
+                    let ok = unsafe {
+                        GetVCPFeatureAndVCPFeatureReply(
+                            handle,
+                            VCP_BRIGHTNESS,
+                            None,
+                            &mut current,
+                            Some(&mut maximum),
+                        )
+                    };
+                    if ok == 0 || maximum == 0 {
+                        return Err(DisplayError("此螢幕不支援 DDC/CI 亮度調整".to_string()));
+                    }
+                    let raw = percent * maximum / 100;
+                    let ok = unsafe { SetVCPFeature(handle, VCP_BRIGHTNESS, raw) };
+                    if ok == 0 {
+                        return Err(DisplayError(
+                            "設定亮度失敗（DDC/CI 被螢幕拒絕）".to_string(),
+                        ));
+                    }
+                    Ok(())
+                })
             }
-            Ok(())
-        })
+        }
     }
 }
