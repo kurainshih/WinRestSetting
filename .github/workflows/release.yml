@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.6.1"
+        required: true
+        default: "v0.6.1"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Windows exe
+        run: cargo build --release --target x86_64-pc-windows-msvc
+      - name: Rename exe
+        run: copy target\x86_64-pc-windows-msvc\release\win-rest-setting.exe WinRestSetting-${{ inputs.tag }}-windows-x64.exe
+        shell: cmd
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: ${{ inputs.tag }}
+          files: WinRestSetting-${{ inputs.tag }}-windows-x64.exe
+          body: |
+            WinRestSetting ${{ inputs.tag }} — Windows x64 exe。
+
+            下載 `WinRestSetting-${{ inputs.tag }}-windows-x64.exe` 直接執行即可，不需安裝。
+            啟動後常駐系統匣；第一次使用建議先建立系統還原點（最佳化／自訂分頁第一次套用前會提醒）。
+
+            已知事項：
+            - 這是 console 子系統執行檔，啟動時會出現一個黑色命令列視窗（程式本身是 GUI，視窗可忽略；未來版本會處理）。
+            - 需要 Windows 10／11 x64。
