@@ -1,6 +1,6 @@
 [package]
 name = "win-rest-setting"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Windows 設定工具（純 Rust）：逐程式音量（EarTrumpet 風格）與螢幕亮度（Twinkle Tray 風格），GPUI 介面"
 license = "MIT"
@@ -26,6 +26,10 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Threading",
+    "Win32_System_Wmi",
+    "Win32_Security",
+    "Win32_System_Ole",
+    "Win32_System_Rpc",
     "Win32_System_Variant",
 ] }
 
