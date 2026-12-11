@@ -61,4 +61,8 @@ impl AudioController for StubAudioController {
     fn set_session_mute(&self, _id: &str, _muted: bool) -> AudioResult<()> {
         Ok(())
     }
+
+    fn session_peak(&self, _id: &str) -> AudioResult<f32> {
+        Ok(0.0)
+    }
 }
