@@ -6,6 +6,7 @@
 //! - `IAudioSessionManager2` + `IAudioSessionEnumerator` 列舉音訊工作階段
 //! - `IAudioSessionControl2` 取得 process id / 顯示名稱
 //! - `ISimpleAudioVolume` 讀寫每個工作階段的音量 / 靜音
+//! - `IAudioMeterInformation` 讀取每個工作階段的即時峰值（音量正規化用）
 //!
 //! 非 Windows 平台由 `stub` 提供範例資料，僅供 UI 開發與編譯檢查。
 
@@ -56,6 +57,10 @@ pub trait AudioController: Send + Sync {
     fn sessions(&self) -> AudioResult<Vec<AudioSession>>;
     fn set_session_volume(&self, id: &str, volume: f32) -> AudioResult<()>;
     fn set_session_mute(&self, id: &str, muted: bool) -> AudioResult<()>;
+    /// 目前的音訊峰值（0.0~1.0），給音量正規化用；工作階段沒在出聲時接近 0。
+    /// 只在 Windows 的正規化背景執行緒使用，非 Windows 平台編譯時不會被用到。
+    #[allow(dead_code)]
+    fn session_peak(&self, id: &str) -> AudioResult<f32>;
 }
 
 /// 依平台回傳對應的控制器。
