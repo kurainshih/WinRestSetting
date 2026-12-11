@@ -1,0 +1,73 @@
+//! 開機啟動：寫入 HKCU 的 Run 登錄機碼。
+//!
+//! 機碼：`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`，
+//! 值名稱 `WinRestSetting`，值是目前執行檔的完整路徑。
+//! 登出／重開機後 Windows 會自動執行這個路徑的程式。
+//!
+//! 注意：路徑是啟用當下的執行檔位置，搬移執行檔後要重新啟用一次。
+
+#[cfg(windows)]
+use winreg::RegKey;
+#[cfg(windows)]
+use winreg::enums::{HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE};
+
+#[cfg(windows)]
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg(windows)]
+const VALUE_NAME: &str = "WinRestSetting";
+
+#[cfg(windows)]
+fn current_exe_string() -> Option<String> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.to_str().map(|s| s.to_string()))
+}
+
+/// 是否已啟用開機啟動（登錄值存在，且指向目前的執行檔）。
+pub fn is_enabled() -> bool {
+    #[cfg(windows)]
+    {
+        let Some(exe) = current_exe_string() else {
+            return false;
+        };
+        let Ok(run) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(RUN_KEY) else {
+            return false;
+        };
+        match run.get_value::<String, _>(VALUE_NAME) {
+            Ok(value) => value == exe,
+            Err(_) => false,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// 啟用或停用開機啟動。失敗時回傳原因字串。
+pub fn set_enabled(enabled: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let run = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags(RUN_KEY, KEY_QUERY_VALUE | KEY_SET_VALUE)
+            .map_err(|e| format!("開啟 Run 登錄機碼失敗：{e}"))?;
+        if enabled {
+            let exe = current_exe_string().ok_or_else(|| "取不到執行檔路徑".to_string())?;
+            run.set_value(VALUE_NAME, &exe)
+                .map_err(|e| format!("寫入 Run 登錄值失敗：{e}"))?;
+        } else {
+            // 值不存在也算停用成功。
+            match run.delete_value(VALUE_NAME) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("刪除 Run 登錄值失敗：{e}")),
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Err("開機啟動僅支援 Windows".to_string())
+    }
+}
