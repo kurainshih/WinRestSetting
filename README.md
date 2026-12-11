@@ -6,6 +6,7 @@
 - **螢幕**：逐螢幕亮度，參考 [Twinkle Tray](https://github.com/xanderfrangos/twinkle-tray)，外接螢幕用 DDC/CI（VCP `0x10`），筆電內建螢幕用 WMI（`WmiMonitorBrightness` / `WmiSetBrightness`），整個以 Rust 重寫。
 - **UI**：[GPUI 0.3](https://github.com/zed-industries/gpui)（Zed 的 UI 框架，2026-12-09 獨立發版，Windows 列為 first-class）。
 - **系統匣**：關閉主視窗後程式常駐系統匣，點匣圖示或右鍵選單操作；支援開機啟動（HKCU Run 登錄機碼）與全域快捷鍵（Ctrl+Alt+↑/↓ 音量、Ctrl+Alt+M 靜音、Ctrl+Alt+Shift+↑/↓ 亮度）。
+- **細部設定**：「設定」分頁可調逐程式預設音量／靜音／步進、逐螢幕亮度上下限／步進；支援音量正規化（依峰值自動微調）與亮度排程（依時間自動調暗，支援跨夜）。
 
 > 注意：GPUI 仍是 pre-1.0，API 可能在版本間 breaking change。本專案釘選 `gpui = 0.3.0`。
 
@@ -46,16 +47,24 @@ src/
 │   ├── windows.rs     # DDC/CI ＋ WMI 分派
 │   ├── wmi.rs         # WMI 內建螢幕亮度（WmiMonitorBrightness）
 │   └── stub.rs        # 非 Windows 範例資料
-├── settings.rs        # 設定持久化（JSON）
+├── settings.rs        # 設定持久化（JSON，原子寫入）
 ├── startup.rs         # 開機啟動（HKCU Run 登錄機碼）
-└── tray.rs            # 系統匣＋全域快捷鍵（背景執行緒，與 GPUI 用 channel 溝通）
+├── normalize.rs       # 音量正規化（一鍵＋依峰值自動微調）
+├── schedule.rs        # 亮度排程（依時間自動調暗，支援跨夜）
+└── tray.rs            # 系統匣＋全域快捷鍵＋背景引擎（正規化／排程 tick）
 ```
 
 平台相關程式碼全部用 `#[cfg(windows)]` 隔離，非 Windows 平台用 stub 取代，
 所以 `cargo check` 在 Linux 上也能跑，`cargo check --target x86_64-pc-windows-msvc`
 會檢查真正的 Windows 實作。
 
-## 已知限制（v0.3）
+## 已知限制（v0.4）
+
+- **正規化只看峰值**：自動正規化依瞬時峰值微調，不是真正的響度（LUFS）量測；安靜段落多的程式可能被拉得比較大聲。
+- **排程只在進入時段時套用**：時段內手動調整不會被覆寫，要等下一個時段切換；離開所有時段時亮度維持手動值，不會自動恢復。
+- **新程式的預設設定在下次重新整理時才套用**：程式開始發聲後，要等一次重新整理（手動按「重新整理」，或匣執行緒每秒的背景 tick 觸發）才會套用預設音量／靜音。
+
+## 已知限制（v0.3，仍適用）
 
 - **系統匣圖示是程式內畫的簡易喇叭圖**，還沒有正式設計的 icon。
 - **全域快捷鍵可能衝突**：部分 Intel 內顯驅動佔用 Ctrl+Alt+方向鍵做螢幕旋轉，註冊失敗時狀態列會提示；自訂快捷鍵排入 v0.4。
@@ -71,7 +80,7 @@ src/
 
 ## 路線圖
 
-- v0.4：自訂全域快捷鍵、依 process / 螢幕的細部設定、音量正規化、亮度排程（依時間自動調暗）
+- v0.5：自訂全域快捷鍵、開機時不顯示主視窗、托盤音量快速調整
 
 ## 開發
 
