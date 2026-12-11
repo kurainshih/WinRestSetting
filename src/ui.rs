@@ -1,23 +1,59 @@
-//! GPUI 介面（v0.1）。
+//! GPUI 介面（v0.2）。
 //!
 //! 兩個分頁：
-//! - 音量：主音量＋逐程式音量（EarTrumpet 風格），每個項目有 − / ＋ 按鈕、
-//!   靜音切換與音量長條。
-//! - 螢幕：逐螢幕亮度（Twinkle Tray 風格），每個螢幕有 − / ＋ 按鈕與亮度長條，
-//!   不支援 DDC/CI 的螢幕會標示原因。
+//! - 音量：主音量＋逐程式音量（EarTrumpet 風格），每個項目有拖曳滑桿、
+//!   − / ＋ 按鈕、靜音切換。
+//! - 螢幕：逐螢幕亮度（Twinkle Tray 風格），每個螢幕有拖曳滑桿與 − / ＋ 按鈕，
+//!   不支援 DDC/CI 與 WMI 的螢幕會標示原因。
 //!
-//! v0.1 的調整方式是按鈕步進（音量 ±5、亮度 ±5），拖曳滑桿是 v0.2 的工作，
-//! 避免在 GPUI 0.3 剛獨立出來、API 還在變動時寫出脆弱的自訂拖曳邏輯。
+//! 拖曳滑桿的實作方式：滑桿軌道固定在卡片內，左邊距是根容器 padding（16px）
+//! 加卡片 padding（12px）＝ 28px，軌道寬度＝視窗寬度 − 56px；
+//! 滑鼠按下時依點擊位置換算比例，拖曳時由根容器的 mouse move 事件
+//! 持續更新（就算指標移出軌道也繼續跟隨），放開時才把設定寫入磁碟。
+//! 這比在 render 時猜軌道 bounds 可靠，因為 GPUI 的元素 bounds 只在
+//! paint 階段才知道，view 層拿不到。
 
 use crate::audio::{self, AudioSession, MasterVolume};
-use crate::display::{self, Monitor};
+use crate::display::{self, BrightnessSource, Monitor};
 use crate::settings::{self, Settings};
-use gpui::{Context, Div, Window, div, prelude::*, px, relative, rgb};
+use gpui::{
+    Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Stateful,
+    Window, div, prelude::*, px, relative, rgb,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Volume,
     Display,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DragKind {
+    Master,
+    Session,
+    Monitor,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DragTarget {
+    kind: DragKind,
+    index: usize,
+}
+
+/// 滑桿軌道在視窗座標中的左邊距（根容器 padding 16px ＋ 卡片 padding 12px），
+/// 軌道寬度＝視窗寬度 − 2 × 28px。
+const TRACK_INSET: f32 = 28.0;
+
+fn fraction_from_position(position_x: Pixels, window_width: Pixels) -> f32 {
+    let width = window_width - px(TRACK_INSET * 2.0);
+    if width <= px(0.) {
+        return 0.0;
+    }
+    ((position_x - px(TRACK_INSET)) / width).clamp(0.0, 1.0)
+}
+
+fn pct(volume: f32) -> String {
+    format!("{}%", (volume * 100.0).round() as u32)
 }
 
 pub struct WinRestApp {
@@ -27,26 +63,7 @@ pub struct WinRestApp {
     monitors: Vec<Monitor>,
     status: String,
     settings: Settings,
-}
-
-fn pct(volume: f32) -> String {
-    format!("{}%", (volume * 100.0).round() as u32)
-}
-
-fn bar(fraction: f32, color: u32) -> Div {
-    div()
-        .relative()
-        .h(px(10.))
-        .w_full()
-        .bg(rgb(0x33333d))
-        .rounded_md()
-        .child(
-            div()
-                .h_full()
-                .w(relative(fraction.clamp(0.0, 1.0)))
-                .bg(rgb(color))
-                .rounded_md(),
-        )
+    drag: Option<DragTarget>,
 }
 
 fn step_button(label: &str) -> Div {
@@ -68,9 +85,12 @@ impl WinRestApp {
             monitors: Vec::new(),
             status: String::new(),
             settings: settings::load(),
+            drag: None,
         };
         app.refresh();
-        if !cfg!(windows) {
+        if cfg!(windows) {
+            app.apply_saved();
+        } else {
             app.status = "非 Windows 環境：顯示範例資料，實際調整僅在 Windows 上生效。".to_string();
         }
         app
@@ -100,9 +120,165 @@ impl WinRestApp {
         }
     }
 
+    /// 啟動時套用上次的設定。程式沒在跑的工作階段直接跳過（不算失敗），
+    /// 套用完重新讀取一次實際狀態，讓畫面顯示真正的數值。
+    fn apply_saved(&mut self) {
+        let mut applied_master = false;
+        let mut applied_sessions = 0usize;
+        let mut applied_monitors = 0usize;
+        let mut failed: Vec<&str> = Vec::new();
+
+        if let Some(volume) = self.settings.master_volume {
+            match audio::controller().set_master_volume(volume) {
+                Ok(()) => applied_master = true,
+                Err(_) => failed.push("主音量"),
+            }
+        }
+        for (process_name, volume) in self.settings.session_volumes.clone() {
+            let targets: Vec<AudioSession> = self
+                .sessions
+                .iter()
+                .filter(|s| s.process_name.eq_ignore_ascii_case(&process_name))
+                .cloned()
+                .collect();
+            if targets.is_empty() {
+                continue;
+            }
+            let mut ok = true;
+            for target in targets {
+                if audio::controller()
+                    .set_session_volume(&target.id, volume)
+                    .is_err()
+                {
+                    ok = false;
+                }
+            }
+            if ok {
+                applied_sessions += 1;
+            } else {
+                failed.push("程式音量");
+            }
+        }
+        for (monitor_id, percent) in self.settings.monitor_brightness.clone() {
+            if !self.monitors.iter().any(|m| m.id == monitor_id) {
+                continue;
+            }
+            match display::controller().set_brightness(&monitor_id, percent) {
+                Ok(()) => applied_monitors += 1,
+                Err(_) => failed.push("螢幕亮度"),
+            }
+        }
+        self.refresh();
+        if !applied_master && applied_sessions == 0 && applied_monitors == 0 && failed.is_empty() {
+            self.status = "沒有可套用的上次設定。".to_string();
+        } else {
+            let mut parts = String::from("已套用上次設定：");
+            if applied_master {
+                parts.push_str("主音量、");
+            }
+            if applied_sessions > 0 {
+                parts.push_str(&format!("{applied_sessions} 個程式音量、"));
+            }
+            if applied_monitors > 0 {
+                parts.push_str(&format!("{applied_monitors} 台螢幕亮度、"));
+            }
+            parts.pop();
+            parts.push('。');
+            if !failed.is_empty() {
+                parts.push_str(&format!("（{} 套用失敗）", failed.join("、")));
+            }
+            self.status = parts;
+        }
+    }
+
     fn persist(&mut self) {
         if let Err(e) = settings::save(&self.settings) {
             self.status = format!("儲存設定失敗：{e}");
+        }
+    }
+
+    /// 設定主音量。`persist` 為 false 時只更新記憶體中的設定（拖曳中），
+    /// 放開滑鼠時再由 `end_drag` 一次寫入磁碟。
+    fn set_master_value(&mut self, value: f32, persist: bool) {
+        let value = value.clamp(0.0, 1.0);
+        match audio::controller().set_master_volume(value) {
+            Ok(()) => {
+                if let Some(master) = &mut self.master {
+                    master.volume = value;
+                }
+                self.settings.master_volume = Some(value);
+                if persist {
+                    self.persist();
+                }
+            }
+            Err(e) => self.status = e.to_string(),
+        }
+    }
+
+    fn set_session_value(&mut self, index: usize, value: f32, persist: bool) {
+        let Some(session) = self.sessions.get(index).cloned() else {
+            return;
+        };
+        let value = value.clamp(0.0, 1.0);
+        match audio::controller().set_session_volume(&session.id, value) {
+            Ok(()) => {
+                if let Some(local) = self.sessions.get_mut(index) {
+                    local.volume = value;
+                }
+                self.settings
+                    .session_volumes
+                    .insert(session.process_name.clone(), value);
+                if persist {
+                    self.persist();
+                }
+            }
+            Err(e) => self.status = e.to_string(),
+        }
+    }
+
+    fn set_monitor_value(&mut self, index: usize, percent: u32, persist: bool) {
+        let Some(monitor) = self.monitors.get(index).cloned() else {
+            return;
+        };
+        if !monitor.adjustable() {
+            self.status = format!("{} 無法調整亮度（DDC/CI 與 WMI 皆不支援）。", monitor.name);
+            return;
+        }
+        let percent = percent.clamp(0, 100);
+        match display::controller().set_brightness(&monitor.id, percent) {
+            Ok(()) => {
+                if let Some(local) = self.monitors.get_mut(index) {
+                    local.brightness = percent * local.max_brightness / 100;
+                }
+                self.settings
+                    .monitor_brightness
+                    .insert(monitor.id.clone(), percent);
+                if persist {
+                    self.persist();
+                }
+            }
+            Err(e) => self.status = e.to_string(),
+        }
+    }
+
+    fn begin_drag(&mut self, target: DragTarget, fraction: f32) {
+        self.apply_drag_value(target, fraction);
+        self.drag = Some(target);
+    }
+
+    fn apply_drag_value(&mut self, target: DragTarget, fraction: f32) {
+        match target.kind {
+            DragKind::Master => self.set_master_value(fraction, false),
+            DragKind::Session => self.set_session_value(target.index, fraction, false),
+            DragKind::Monitor => {
+                self.set_monitor_value(target.index, (fraction * 100.0).round() as u32, false)
+            }
+        }
+    }
+
+    fn end_drag(&mut self) {
+        if self.drag.take().is_some() {
+            self.persist();
         }
     }
 
@@ -110,15 +286,7 @@ impl WinRestApp {
         let Some(master) = &self.master else {
             return;
         };
-        let next = (master.volume + delta).clamp(0.0, 1.0);
-        match audio::controller().set_master_volume(next) {
-            Ok(()) => {
-                self.settings.master_volume = Some(next);
-                self.persist();
-                self.refresh();
-            }
-            Err(e) => self.status = e.to_string(),
-        }
+        self.set_master_value(master.volume + delta, true);
     }
 
     fn toggle_master_mute(&mut self) {
@@ -133,20 +301,10 @@ impl WinRestApp {
     }
 
     fn adjust_session(&mut self, index: usize, delta: f32) {
-        let Some(session) = self.sessions.get(index).cloned() else {
+        let Some(session) = self.sessions.get(index) else {
             return;
         };
-        let next = (session.volume + delta).clamp(0.0, 1.0);
-        match audio::controller().set_session_volume(&session.id, next) {
-            Ok(()) => {
-                self.settings
-                    .session_volumes
-                    .insert(session.id.clone(), next);
-                self.persist();
-                self.refresh();
-            }
-            Err(e) => self.status = e.to_string(),
-        }
+        self.set_session_value(index, session.volume + delta, true);
     }
 
     fn toggle_session_mute(&mut self, index: usize) {
@@ -161,24 +319,66 @@ impl WinRestApp {
     }
 
     fn adjust_monitor(&mut self, index: usize, delta: i32) {
-        let Some(monitor) = self.monitors.get(index).cloned() else {
+        let Some(monitor) = self.monitors.get(index) else {
             return;
         };
-        if !monitor.supports_ddc {
-            self.status = format!("{} 不支援 DDC/CI，無法調整亮度。", monitor.name);
-            return;
-        }
         let next = (monitor.brightness_percent() as i32 + delta).clamp(0, 100) as u32;
-        match display::controller().set_brightness(&monitor.id, next) {
-            Ok(()) => {
-                self.settings
-                    .monitor_brightness
-                    .insert(monitor.id.clone(), next);
-                self.persist();
-                self.refresh();
-            }
-            Err(e) => self.status = e.to_string(),
-        }
+        self.set_monitor_value(index, next, true);
+    }
+
+    /// 拖曳滑桿：外層是 22px 高的點擊區，內層是 10px 高的軌道，
+    /// 填滿部分右端有一顆圓形把手。
+    fn slider(
+        &self,
+        cx: &mut Context<Self>,
+        target: DragTarget,
+        fraction: f32,
+        color: u32,
+    ) -> Stateful<Div> {
+        let fraction = fraction.clamp(0.0, 1.0);
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .h(px(22.))
+            .w_full()
+            .id(format!("slider-{target:?}"))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    let fraction =
+                        fraction_from_position(event.position.x, window.bounds().size.width);
+                    this.begin_drag(target, fraction);
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .relative()
+                    .h(px(10.))
+                    .w_full()
+                    .bg(rgb(0x33333d))
+                    .rounded_md()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .justify_end()
+                            .items_center()
+                            .h_full()
+                            .w(relative(fraction))
+                            .bg(rgb(color))
+                            .rounded_md()
+                            .child(
+                                div()
+                                    .w(px(14.))
+                                    .h(px(14.))
+                                    .mr(px(-7.))
+                                    .bg(rgb(0xffffff))
+                                    .rounded_full(),
+                            ),
+                    ),
+            )
     }
 
     fn render_header(&self, cx: &mut Context<Self>) -> Div {
@@ -248,6 +448,7 @@ impl WinRestApp {
             } else {
                 "靜音"
             };
+            let volume = master.volume;
             column = column.child(
                 div()
                     .flex()
@@ -271,7 +472,7 @@ impl WinRestApp {
                             .child(div().text_color(rgb(0xe8e8ea)).child(if master.muted {
                                 "已靜音".to_string()
                             } else {
-                                pct(master.volume)
+                                pct(volume)
                             }))
                             .child(step_button("−").id("master-down").on_click(cx.listener(
                                 |this, _, _, cx| {
@@ -292,7 +493,15 @@ impl WinRestApp {
                                 }),
                             )),
                     )
-                    .child(bar(master.volume, 0x4f8cff)),
+                    .child(self.slider(
+                        cx,
+                        DragTarget {
+                            kind: DragKind::Master,
+                            index: 0,
+                        },
+                        volume,
+                        0x4f8cff,
+                    )),
             );
         }
         for (index, session) in self.sessions.iter().enumerate() {
@@ -309,6 +518,8 @@ impl WinRestApp {
                     session.name, session.process_name, session.process_id
                 )
             };
+            let volume = session.volume;
+            let muted = session.muted;
             column = column.child(
                 div()
                     .flex()
@@ -324,10 +535,10 @@ impl WinRestApp {
                             .items_center()
                             .gap_3()
                             .child(div().flex_1().text_color(rgb(0xe8e8ea)).child(title))
-                            .child(div().text_color(rgb(0x9a9aa3)).child(if session.muted {
+                            .child(div().text_color(rgb(0x9a9aa3)).child(if muted {
                                 "已靜音".to_string()
                             } else {
-                                pct(session.volume)
+                                pct(volume)
                             }))
                             .child(
                                 step_button("−")
@@ -354,7 +565,15 @@ impl WinRestApp {
                                     })),
                             ),
                     )
-                    .child(bar(session.volume, 0x3fb27f)),
+                    .child(self.slider(
+                        cx,
+                        DragTarget {
+                            kind: DragKind::Session,
+                            index,
+                        },
+                        volume,
+                        0x3fb27f,
+                    )),
             );
         }
         if self.sessions.is_empty() {
@@ -371,53 +590,59 @@ impl WinRestApp {
         let mut column = div().flex().flex_col().gap_3();
         for (index, monitor) in self.monitors.iter().enumerate() {
             let percent = monitor.brightness_percent();
-            column =
-                column.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .p_3()
-                        .bg(rgb(0x232329))
-                        .rounded_lg()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .text_color(rgb(0xe8e8ea))
-                                        .child(monitor.name.clone()),
-                                )
-                                .child(div().text_color(rgb(0x9a9aa3)).child(
-                                    if monitor.supports_ddc {
-                                        format!("{percent}%")
-                                    } else {
-                                        "不支援 DDC/CI".to_string()
-                                    },
-                                ))
-                                .child(
-                                    step_button("−")
-                                        .id(format!("monitor-{index}-down"))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.adjust_monitor(index, -5);
-                                            cx.notify();
-                                        })),
-                                )
-                                .child(
-                                    step_button("＋")
-                                        .id(format!("monitor-{index}-up"))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.adjust_monitor(index, 5);
-                                            cx.notify();
-                                        })),
-                                ),
-                        )
-                        .child(bar(percent as f32 / 100.0, 0xffb020)),
-                );
+            let adjustable = monitor.adjustable();
+            let source_label = match monitor.source {
+                BrightnessSource::Wmi => " · WMI",
+                BrightnessSource::Ddc => "",
+            };
+            let name = format!("{}{}", monitor.name, source_label);
+            column = column.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .bg(rgb(0x232329))
+                    .rounded_lg()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .child(div().flex_1().text_color(rgb(0xe8e8ea)).child(name))
+                            .child(div().text_color(rgb(0x9a9aa3)).child(if adjustable {
+                                format!("{percent}%")
+                            } else {
+                                "不支援".to_string()
+                            }))
+                            .child(
+                                step_button("−")
+                                    .id(format!("monitor-{index}-down"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.adjust_monitor(index, -5);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                step_button("＋")
+                                    .id(format!("monitor-{index}-up"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.adjust_monitor(index, 5);
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(self.slider(
+                        cx,
+                        DragTarget {
+                            kind: DragKind::Monitor,
+                            index,
+                        },
+                        percent as f32 / 100.0,
+                        0xffb020,
+                    )),
+            );
         }
         if self.monitors.is_empty() {
             column = column.child(
@@ -427,10 +652,11 @@ impl WinRestApp {
             );
         }
         column.child(
-            div()
-                .text_sm()
-                .text_color(rgb(0x9a9aa3))
-                .child("亮度經 DDC/CI（VCP 0x10）調整；不支援 DDC/CI 的螢幕無法調整，筆電內建螢幕支援排入 v0.2。".to_string()),
+            div().text_sm().text_color(rgb(0x9a9aa3)).child(
+                "亮度優先走 DDC/CI（VCP 0x10）；不支援 DDC/CI 的內建螢幕改走 WMI。\
+                    拖曳滑桿可直接調整，− / ＋ 按鈕微調 5%。"
+                    .to_string(),
+            ),
         )
     }
 }
@@ -449,6 +675,29 @@ impl Render for WinRestApp {
             .size_full()
             .bg(rgb(0x1a1a1f))
             .text_color(rgb(0xe8e8ea))
+            .id("root")
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if let Some(target) = this.drag {
+                    let fraction =
+                        fraction_from_position(event.position.x, window.bounds().size.width);
+                    this.apply_drag_value(target, fraction);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _event: &MouseUpEvent, _window, cx| {
+                    this.end_drag();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _event: &MouseUpEvent, _window, cx| {
+                    this.end_drag();
+                    cx.notify();
+                }),
+            )
             .child(self.render_header(cx))
             .child(content)
             .child(
