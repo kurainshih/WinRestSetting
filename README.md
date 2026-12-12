@@ -7,7 +7,7 @@
 - **UI**：[GPUI 0.3](https://github.com/zed-industries/gpui)（Zed 的 UI 框架，2026-12-09 獨立發版，Windows 列為 first-class）。
 - **系統匣**：關閉主視窗後程式常駐系統匣，點匣圖示或右鍵選單操作；支援開機啟動（HKCU Run 登錄機碼）與全域快捷鍵（Ctrl+Alt+↑/↓ 音量、Ctrl+Alt+M 靜音、Ctrl+Alt+Shift+↑/↓ 亮度）。
 - **細部設定**：「設定」分頁可調逐程式預設音量／靜音／步進、逐螢幕亮度上下限／步進；支援音量正規化（依峰值自動微調）與亮度排程（依時間自動調暗，支援跨夜）。
-- **最佳化／自訂**：「最佳化」分頁收錄參考 [optimizerDuck](https://github.com/itsfatduck/optimizerDuck) 的系統設定，全部以 Rust 重寫：自訂 47 項（桌面、喜好設定、遊戲、系統功能）＋最佳化 67 項（AI、隱私、效能、電源、顯示卡、臃腫軟體等，Safe／Moderate／Risky 三級）；一次性套用，第一次套用前會備份舊值到 `revert.json`，可一鍵還原；需管理員權限的項目走 UAC 提權。完整對照清單與分批計畫見 [docs/optimizer-plan.md](docs/optimizer-plan.md)。
+- **最佳化／自訂**：「最佳化」分頁收錄參考 [optimizerDuck](https://github.com/itsfatduck/optimizerDuck) 與 [winutil](https://github.com/ChrisTitusTech/winutil) 的系統設定，全部以 Rust 重寫：自訂 47 項（桌面、喜好設定、遊戲、系統功能）＋最佳化 81 項（AI、隱私、效能、電源、顯示卡、臃腫軟體等，Safe／Moderate／Risky 三級）；一次性套用，第一次套用前會備份舊值到 `revert.json`，可一鍵還原；需管理員權限的項目走 UAC 提權。完整對照清單與分批計畫見 [docs/optimizer-plan.md](docs/optimizer-plan.md)。
 
 > 注意：GPUI 仍是 pre-1.0，API 可能在版本間 breaking change。本專案釘選 `gpui = 0.3.0`。
 
@@ -29,7 +29,7 @@ cargo run --release
 | 音量 | 主音量、逐程式音量、靜音切換；拖曳滑桿調整，− / ＋ 以 5% 微調 |
 | 螢幕亮度 | 逐螢幕亮度；拖曳滑桿調整，− / ＋ 以 5% 微調 |
 | 設定 | 逐程式／逐螢幕細部設定、音量正規化、亮度排程 |
-| 最佳化 | 自訂 47 項＋最佳化 67 項；開關點一下切換，下拉點一下換下一個選項 |
+| 最佳化 | 自訂 47 項＋最佳化 81 項；開關點一下切換，下拉點一下換下一個選項 |
 
 設定會存在 `%APPDATA%\WinRestSetting\settings.json`，啟動時會自動套用上次的音量與亮度。
 
@@ -56,7 +56,7 @@ src/
 ├── schedule.rs        # 亮度排程（依時間自動調暗，支援跨夜）
 ├── optimize.rs        # 最佳化／自訂引擎：狀態偵測、套用／還原（revert.json）、服務／排程／電源計畫／裝置列舉
 ├── opt_customize.rs   # 自訂設定表（47 項）
-├── opt_table.rs       # 最佳化設定表（67 項）
+├── opt_table.rs       # 最佳化設定表（81 項）
 ├── usbpower.rs        # USB 省電（WMI MSPower_DeviceEnable，USB root hub）
 ├── elevate.rs         # 提權 helper：UAC 提權重啟自己執行管理員操作
 └── tray.rs            # 系統匣＋全域快捷鍵＋背景引擎（正規化／排程 tick）
@@ -66,7 +66,7 @@ src/
 所以 `cargo check` 在 Linux 上也能跑，`cargo check --target x86_64-pc-windows-msvc`
 會檢查真正的 Windows 實作。
 
-## 已知限制（v0.6）
+## 已知限制（v0.7）
 
 - **提權項目很多**：第 2 批 16 項中有 11 項需管理員權限（HKLM／HKU），最佳化幾乎全部需提權；點下去會彈 UAC，確認後才套用；完成後請按「重新整理」看最新狀態。
 - **高風險項目套用前要按兩次確認**：第一次點按鈕進入確認狀態（按鈕變紅顯示「確認套用？」），再按一次才真的套用；關閉是還原舊值，不需確認。
@@ -74,6 +74,8 @@ src/
 - **Windows 大更新可能把最佳化設定洗回預設值**：還原備份只還原套用前的舊值，不會在更新後自動重套。
 - **USB 省電走未公開的 WMI 類別**（`root\WMI` 的 `MSPower_DeviceEnable`，只處理 USB root hub）：部分裝置可能拒絕寫入，套用結果會顯示改了幾台、哪幾台失敗。
 - **GPU 項目只在偵測到該廠顯示卡時顯示**（依 MatchingDeviceId 的 VEN 代碼判斷）；高效能電源計畫是複製內建高效能計畫並改名啟用，不是 optimizerDuck 的 .pow 檔。
+- **Teredo 停用還原後需重新開機才完全恢復**：套用時同時寫登錄值並執行 `netsh` 立即停用；還原只還原登錄值，Teredo 介面要重開機才會回來。
+- **保留儲存空間狀態靠 DISM 查詢判斷**（輸出是本地化的，同時認英文與繁中關鍵字）；大版本更新前建議先把保留儲存空間開啟。
 - **休眠「全關」狀態靠休眠檔案是否存在判斷**（系統磁碟根目錄的 hiberfil.sys）；排程工作狀態以一次 `schtasks /Query` 查詢全部工作後快取，套用後會同步更新快取。
 
 ## 已知限制（v0.4）
@@ -85,9 +87,9 @@ src/
 ## 已知限制（v0.3，仍適用）
 
 - **系統匣圖示是程式內畫的簡易喇叭圖**，還沒有正式設計的 icon。
-- **全域快捷鍵可能衝突**：部分 Intel 內顯驅動佔用 Ctrl+Alt+方向鍵做螢幕旋轉，註冊失敗時狀態列會提示；自訂快捷鍵排入 v0.7。
+- **全域快捷鍵可能衝突**：部分 Intel 內顯驅動佔用 Ctrl+Alt+方向鍵做螢幕旋轉，註冊失敗時狀態列會提示；自訂快捷鍵排入後續版本。
 - **視窗隱藏走 Win32 `ShowWindow`**，用視窗標題找 HWND；GPUI 0.3 尚未提供官方的視窗隱藏 API。
-- 沒有開機啟動以外的常駐設定（例如開機時不顯示主視窗），排入 v0.7。
+- 沒有開機啟動以外的常駐設定（例如開機時不顯示主視窗），排入後續版本。
 
 ## 已知限制（v0.2，仍適用）
 
@@ -97,9 +99,9 @@ src/
 
 ## 路線圖
 
-- v0.6（本版）：最佳化第 2～5 批全做完（自訂 Gaming＋System 16 項、最佳化 Safe 32／Moderate 27／Risky 3；可設定服務群組拆成 6 項，UI 共 67 項）
-- v0.7：自訂全域快捷鍵、開機時不顯示主視窗、托盤音量快速調整
-- v0.8：內建工具類（系統儀表板、開機管理、排程工作管理、磁碟清理、AppX 移除器，另議）
+- v0.7（本版）：最佳化第 6～7 批（參考 winutil 補上 optimizerDuck 沒有的項目：Safe 11 項小開關＋Moderate 3 項 Edge 政策包／S3 睡眠／保留儲存空間，最佳化共 81 項）
+- v0.8：裝置電量監控（無線滑鼠／耳機／鍵盤／手把電量，先做通用 HID／藍牙／XInput）＋內建工具類（系統還原點、DNS 切換、系統儀表板、磁碟清理等，另議）
+- 之後：自訂全域快捷鍵、開機時不顯示主視窗、托盤音量快速調整
 
 ## 開發
 
@@ -116,7 +118,7 @@ cargo fmt --check
 cargo clippy --all-targets
 ```
 
-CI 的設定檔在 `.github/workflows/ci.yml`（本機有，**尚未推上 GitHub**：GitHub App 沒有寫 workflow 檔案的權限，需自行從 GitHub 網頁上傳）。上傳後 CI 分兩個 job：Linux 跑 `cargo check`、fmt、Clippy；Windows（`windows-latest`）跑 Windows target 的 `cargo check` 與 Clippy。
+Release workflow 已在 repo 裡（`.github/workflows/release.yml`，手動觸發、輸入 tag 就會在 `windows-latest` 上編 exe 並建立 GitHub Release）。CI 設定檔 `.github/workflows/ci.yml` 則只有本機有（GitHub App 沒有寫 workflow 檔案的權限，需自行從 GitHub 網頁上傳）；上傳後 CI 分兩個 job：Linux 跑 `cargo check`、fmt、Clippy；Windows（`windows-latest`）跑 Windows target 的 `cargo check` 與 Clippy。
 
 ## 授權
 
