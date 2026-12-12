@@ -7,6 +7,7 @@
 - **UI**：[GPUI 0.3](https://github.com/zed-industries/gpui)（Zed 的 UI 框架，2026-12-09 獨立發版，Windows 列為 first-class）。
 - **系統匣**：關閉主視窗後程式常駐系統匣，點匣圖示或右鍵選單操作；支援開機啟動（HKCU Run 登錄機碼）與全域快捷鍵（Ctrl+Alt+↑/↓ 音量、Ctrl+Alt+M 靜音、Ctrl+Alt+Shift+↑/↓ 亮度）。
 - **細部設定**：「設定」分頁可調逐程式預設音量／靜音／步進、逐螢幕亮度上下限／步進；支援音量正規化（依峰值自動微調）與亮度排程（依時間自動調暗，支援跨夜）。
+- **裝置電量**：「裝置電量」分頁顯示無線滑鼠／鍵盤／耳機／手把電量（藍牙裝置屬性、XInput、HID 標準電量 usage 三條通用路徑），背景每 60 秒檢查，低電量跳氣球通知；可調門檻、可隱藏裝置。參考 [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) 的功能構想，程式碼 clean-room 重寫（對方是 GPL-3.0，不翻譯其原始碼）。
 - **最佳化／自訂**：「最佳化」分頁收錄參考 [optimizerDuck](https://github.com/itsfatduck/optimizerDuck) 與 [winutil](https://github.com/ChrisTitusTech/winutil) 的系統設定，全部以 Rust 重寫：自訂 47 項（桌面、喜好設定、遊戲、系統功能）＋最佳化 81 項（AI、隱私、效能、電源、顯示卡、臃腫軟體等，Safe／Moderate／Risky 三級）；一次性套用，第一次套用前會備份舊值到 `revert.json`，可一鍵還原；需管理員權限的項目走 UAC 提權。完整對照清單與分批計畫見 [docs/optimizer-plan.md](docs/optimizer-plan.md)。
 
 > 注意：GPUI 仍是 pre-1.0，API 可能在版本間 breaking change。本專案釘選 `gpui = 0.3.0`。
@@ -58,6 +59,8 @@ src/
 ├── opt_customize.rs   # 自訂設定表（47 項）
 ├── opt_table.rs       # 最佳化設定表（81 項）
 ├── usbpower.rs        # USB 省電（WMI MSPower_DeviceEnable，USB root hub）
+├── battery.rs         # 裝置電量監控（藍牙屬性／XInput／HID 通用電量）
+├── notify.rs          # 系統匣氣球通知（低電量提醒）
 ├── elevate.rs         # 提權 helper：UAC 提權重啟自己執行管理員操作
 └── tray.rs            # 系統匣＋全域快捷鍵＋背景引擎（正規化／排程 tick）
 ```
@@ -66,7 +69,12 @@ src/
 所以 `cargo check` 在 Linux 上也能跑，`cargo check --target x86_64-pc-windows-msvc`
 會檢查真正的 Windows 實作。
 
-## 已知限制（v0.7）
+## 已知限制（v0.8）
+
+- **裝置電量目前只有通用路徑**：藍牙裝置（Windows 裝置屬性）、Xbox 手把（XInput 粗略等級換算）、支援標準 HID 電量 usage 的裝置。Logitech／Razer 等走廠商專屬協定的滑鼠鍵盤還讀不到，之後版本再補；充電狀態通用路徑多半讀不到，不會顯示。
+- **低電量通知走氣球通知**：同一台裝置只通知一次，充回門檻 +5% 以上後才會再通知。
+
+## 已知限制（v0.7，仍適用）
 
 - **提權項目很多**：第 2 批 16 項中有 11 項需管理員權限（HKLM／HKU），最佳化幾乎全部需提權；點下去會彈 UAC，確認後才套用；完成後請按「重新整理」看最新狀態。
 - **高風險項目套用前要按兩次確認**：第一次點按鈕進入確認狀態（按鈕變紅顯示「確認套用？」），再按一次才真的套用；關閉是還原舊值，不需確認。
@@ -99,8 +107,8 @@ src/
 
 ## 路線圖
 
-- v0.7（本版）：最佳化第 6～7 批（參考 winutil 補上 optimizerDuck 沒有的項目：Safe 11 項小開關＋Moderate 3 項 Edge 政策包／S3 睡眠／保留儲存空間，最佳化共 81 項）
-- v0.8：裝置電量監控（無線滑鼠／耳機／鍵盤／手把電量，先做通用 HID／藍牙／XInput）＋內建工具類（系統還原點、DNS 切換、系統儀表板、磁碟清理等，另議）
+- v0.8（本版）：裝置電量監控第 1 階段（藍牙／XInput／HID 通用電量＋低電量通知）
+- v0.9：內建工具類（系統還原點、DNS 切換、OneDrive 移除、Windows 功能開關、修復工具）＋裝置電量廠商協定（Logitech／Razer 等）
 - 之後：自訂全域快捷鍵、開機時不顯示主視窗、托盤音量快速調整
 
 ## 開發
