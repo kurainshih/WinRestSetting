@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7.0 — 2026-12-12
+
+- **第 6 批最佳化（11 項 Safe，參考 winutil）**：停用鎖定畫面、隱藏設定首頁、停用登入畫面模糊、捲軸永遠顯示、停用視窗貼齊、BSoD 詳細模式、隱藏檔案總管 Home／Gallery、停用 Storage Sense、停用 WPBT、停用通知中心、停用 Teredo。全是宣告式登錄（Teredo 另加 `netsh` 立即生效），進現有引擎，套用前一樣備份舊值、可一鍵還原。
+- **第 7 批最佳化（3 項 Moderate，參考 winutil）**：Edge 去遙測／廣告政策包（17 筆 Edge 政策一次套用）、S3 睡眠（PlatformAoAcOverride，需重開機）、停用保留儲存空間（DISM 設定，狀態也靠 DISM 查詢判斷，引擎新增 `ReservedStorage` 類型與對應備份／還原）。
+- 最佳化總數 67 → 81 項；「最佳化」分頁新增第 6、7 批分組。資料來源為 winutil（MIT）的 `config/tweaks.json`，只參考「改了什麼設定」的行為，Rust 全部重寫。
+- 驗證：Linux check／clippy（0 警告）／fmt 全過；14 個單元測試全過（新增保留儲存空間 DISM 輸出解析測試）；Windows 程式碼在隔離 crate 以 `cargo check --target x86_64-pc-windows-msvc` 型別檢查通過。完整 Windows GUI 實機行為仍未驗證。
+
 ## v0.6.1 — 2026-12-12
 
 - **高風險項目兩次確認**：開啟 Risky 項目時第一次點按鈕只進入確認狀態（按鈕變紅顯示「確認套用？」），再按一次才真的套用；關閉是還原舊值，不需確認。計畫文件原先寫「Risky 項目套用前多一次確認」但 v0.6.0 沒有實作，現在補上。
