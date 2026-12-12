@@ -24,7 +24,8 @@ use crate::normalize;
 use crate::optimize::{self, ItemState};
 use crate::settings::{self, ScheduleEntry, Settings};
 use crate::startup;
-use crate::tray::TrayRequest;
+use crate::tools;
+use crate::tray::{TrayCommand, TrayRequest};
 use gpui::{
     Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Stateful,
     Window, div, prelude::*, px, relative, rgb,
@@ -37,6 +38,7 @@ enum Tab {
     Settings,
     Optimize,
     Battery,
+    Tools,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +98,16 @@ pub struct WinRestApp {
     confirm_risky: Option<String>,
     /// 裝置電量清單（切到電量分頁或按重新整理時更新）。
     battery_devices: Vec<BatteryDevice>,
+    /// 送命令給主執行緒 bridge（背景工作回報結果用）。
+    cmd_tx: Option<mpsc::Sender<TrayCommand>>,
+    /// Windows 選用功能狀態（None＝還沒載入；DISM 查詢慢，背景載入）。
+    feature_states: Option<HashMap<String, bool>>,
+    /// 功能狀態是否正在背景載入。
+    feature_loading: bool,
+    /// 目前 DNS 顯示字串（切到工具分頁時重讀）。
+    dns_display: String,
+    /// 破壞性工具已進入「再按一次確認」狀態的 key（工具 id＋參數）。
+    confirm_tool: Option<String>,
 }
 
 fn step_button(label: &str) -> Div {
@@ -109,7 +121,10 @@ fn step_button(label: &str) -> Div {
 }
 
 impl WinRestApp {
-    pub fn new(tray_tx: Option<mpsc::Sender<TrayRequest>>) -> Self {
+    pub fn new(
+        tray_tx: Option<mpsc::Sender<TrayRequest>>,
+        cmd_tx: Option<mpsc::Sender<TrayCommand>>,
+    ) -> Self {
         let mut app = Self {
             tab: Tab::Volume,
             master: None,
@@ -125,6 +140,11 @@ impl WinRestApp {
             optimize_choices: HashMap::new(),
             confirm_risky: None,
             battery_devices: Vec::new(),
+            cmd_tx,
+            feature_states: None,
+            feature_loading: false,
+            dns_display: String::new(),
+            confirm_tool: None,
         };
         app.refresh();
         if cfg!(windows) {
@@ -193,6 +213,10 @@ impl WinRestApp {
         if self.tab == Tab::Battery {
             self.refresh_battery();
         }
+        if self.tab == Tab::Tools {
+            self.feature_states = None;
+            self.refresh_tools();
+        }
     }
 
     /// 重讀裝置電量清單（藍牙／XInput／HID 通用路徑）。
@@ -218,6 +242,79 @@ impl WinRestApp {
         let next = self.settings.battery_low_threshold as i32 + direction * 5;
         self.settings.battery_low_threshold = next.clamp(5, 50) as u32;
         self.persist();
+    }
+
+    /// 切到工具分頁時：重讀目前 DNS，背景載入 Windows 功能狀態。
+    fn refresh_tools(&mut self) {
+        self.dns_display = match tools::current_dns() {
+            Some(dns) => format!("目前 DNS：{dns}"),
+            None => "目前 DNS：自動取得（DHCP）".to_string(),
+        };
+        if self.feature_states.is_none() && !self.feature_loading {
+            self.load_feature_states();
+        }
+    }
+
+    /// 背景查詢 Windows 選用功能狀態（DISM 慢，不擋 UI）。
+    fn load_feature_states(&mut self) {
+        let Some(cmd_tx) = self.cmd_tx.clone() else {
+            return;
+        };
+        self.feature_loading = true;
+        std::thread::spawn(move || {
+            let states = tools::feature_states();
+            let _ = cmd_tx.send(TrayCommand::FeatureStates(states));
+        });
+    }
+
+    /// bridge 收到功能狀態查詢結果。
+    pub fn set_feature_states(&mut self, states: HashMap<String, bool>) {
+        self.feature_states = Some(states);
+        self.feature_loading = false;
+    }
+
+    /// 執行一個工具。破壞性工具要按兩次確認；需管理員且目前不是管理員時
+    /// 走 UAC 提權在主控台視窗執行，否則背景執行緒跑、結果回報狀態列。
+    fn run_tool_ui(&mut self, id: &str, args: &[&str], destructive: bool, label: &str) {
+        let key = format!("{id}:{}", args.join(":"));
+        if destructive && self.confirm_tool.as_deref() != Some(key.as_str()) {
+            self.confirm_tool = Some(key);
+            self.status = format!("「{label}」影響較大，再按一次確認執行。");
+            return;
+        }
+        self.confirm_tool = None;
+        if tools::tool_needs_elevation(id) && !elevate::is_admin() {
+            let mut elevated_args: Vec<&str> = vec!["--tool", id];
+            elevated_args.extend_from_slice(args);
+            match elevate::run_elevated(&elevated_args) {
+                Ok(()) => {
+                    self.status = format!(
+                        "已啟動「{label}」，請在 UAC 視窗確認，進度看主控台視窗；完成後按重新整理。"
+                    );
+                }
+                Err(e) => self.status = e,
+            }
+            return;
+        }
+        let Some(cmd_tx) = self.cmd_tx.clone() else {
+            return;
+        };
+        self.status = format!("「{label}」執行中…");
+        let id = id.to_string();
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        let reload_features = id == "set-feature";
+        std::thread::spawn(move || {
+            let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            let message = match tools::run_tool(&id, &arg_refs) {
+                Ok(message) => message,
+                Err(e) => e,
+            };
+            let _ = cmd_tx.send(TrayCommand::Status(message));
+            if reload_features {
+                let states = tools::feature_states();
+                let _ = cmd_tx.send(TrayCommand::FeatureStates(states));
+            }
+        });
     }
 
     /// 重讀最佳化／自訂項目的目前狀態（開關／下拉選項）。
@@ -1071,6 +1168,25 @@ impl WinRestApp {
                         cx.notify();
                     }))
                     .child("裝置電量".to_string()),
+            )
+            .child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgb(if self.tab == Tab::Tools {
+                        0x4f8cff
+                    } else {
+                        0x2e2e38
+                    }))
+                    .text_color(rgb(0xffffff))
+                    .id("tab-tools")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.tab = Tab::Tools;
+                        this.refresh_tools();
+                        cx.notify();
+                    }))
+                    .child("工具".to_string()),
             )
             .child(div().flex_1().child("".to_string()))
             .child(
@@ -2460,6 +2576,274 @@ impl WinRestApp {
                     })),
             )
     }
+
+    /// 工具分頁：一鍵動作（還原點／DNS／Windows 功能／修復／OneDrive）。
+    fn render_tools_tab(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut column = div().flex().flex_col().gap_3();
+
+        // 系統還原點
+        column = column.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .bg(rgb(0x232329))
+                .rounded_lg()
+                .child(
+                    div()
+                        .text_color(rgb(0xffffff))
+                        .child("系統還原點".to_string()),
+                )
+                .child(div().text_sm().text_color(rgb(0x9a9aa3)).child(
+                    "套用最佳化或修復前先建立一個還原點，出問題可還原（需管理員、系統保護需開啟）。"
+                        .to_string(),
+                ))
+                .child(
+                    step_button("建立還原點")
+                        .id("tool-restore-point")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.run_tool_ui(
+                                "create-restore-point",
+                                &[],
+                                false,
+                                "建立系統還原點",
+                            );
+                            cx.notify();
+                        })),
+                ),
+        );
+
+        // DNS 切換
+        let mut dns_card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .bg(rgb(0x232329))
+            .rounded_lg()
+            .child(
+                div()
+                    .text_color(rgb(0xffffff))
+                    .child("DNS 切換".to_string()),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x9a9aa3))
+                    .child(self.dns_display.clone()),
+            );
+        let mut dns_row = div().flex().flex_row().flex_wrap().gap_2();
+        for preset in tools::DNS_PRESETS {
+            let preset_id = preset.id;
+            let label = format!("{}（{}）", preset.name, preset.primary);
+            dns_row = dns_row.child(
+                step_button(&label)
+                    .id(format!("tool-dns-{preset_id}"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.run_tool_ui("set-dns", &[preset_id], false, "DNS 切換");
+                        cx.notify();
+                    })),
+            );
+        }
+        dns_row = dns_row.child(
+            step_button("自動取得（DHCP）")
+                .id("tool-dns-dhcp")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.run_tool_ui("set-dns", &["dhcp"], false, "DNS 切換");
+                    cx.notify();
+                })),
+        );
+        dns_card = dns_card.child(dns_row);
+        column = column.child(dns_card);
+
+        // Windows 選用功能
+        let mut feature_card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .bg(rgb(0x232329))
+            .rounded_lg()
+            .child(
+                div()
+                    .text_color(rgb(0xffffff))
+                    .child("Windows 選用功能".to_string()),
+            );
+        if self.feature_loading && self.feature_states.is_none() {
+            feature_card = feature_card.child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x9a9aa3))
+                    .child("狀態查詢中（DISM）…".to_string()),
+            );
+        }
+        for feature in tools::WINDOWS_FEATURES {
+            let state = self
+                .feature_states
+                .as_ref()
+                .and_then(|states| states.get(feature.id).copied());
+            let (button_label, enable) = match state {
+                Some(true) => ("已啟用 · 點此停用", false),
+                Some(false) => ("已停用 · 點此啟用", true),
+                None => ("狀態未知 · 點此啟用", true),
+            };
+            let feature_id = feature.id;
+            let feature_name = feature.name;
+            feature_card = feature_card.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_color(rgb(0xffffff))
+                                    .child(feature.name.to_string()),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(0x9a9aa3))
+                                    .child(feature.desc.to_string()),
+                            ),
+                    )
+                    .child(
+                        step_button(button_label)
+                            .id(format!("tool-feature-{feature_id}"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.run_tool_ui(
+                                    "set-feature",
+                                    &[feature_id, if enable { "on" } else { "off" }],
+                                    false,
+                                    feature_name,
+                                );
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        column = column.child(feature_card);
+
+        // 修復工具
+        let mut repair_card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .bg(rgb(0x232329))
+            .rounded_lg()
+            .child(
+                div()
+                    .text_color(rgb(0xffffff))
+                    .child("修復工具".to_string()),
+            );
+        for tool in tools::REPAIR_TOOLS {
+            let tool_id = tool.id;
+            let tool_name = tool.name;
+            let destructive = tool.destructive;
+            let armed = self
+                .confirm_tool
+                .as_deref()
+                .map(|key| key.starts_with(tool_id))
+                .unwrap_or(false);
+            repair_card = repair_card.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_color(rgb(0xffffff)).child(tool.name.to_string()))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(0x9a9aa3))
+                                    .child(tool.desc.to_string()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .px_3()
+                            .py_1()
+                            .bg(rgb(if armed { 0xd43d3d } else { 0x2e2e38 }))
+                            .rounded_md()
+                            .text_color(rgb(0xe8e8ea))
+                            .id(format!("tool-repair-{tool_id}"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.run_tool_ui(tool_id, &[], destructive, tool_name);
+                                cx.notify();
+                            }))
+                            .child(if armed { "確認執行？" } else { "執行" }.to_string()),
+                    ),
+            );
+        }
+        column = column.child(repair_card);
+
+        // OneDrive 移除
+        let onedrive_armed = self
+            .confirm_tool
+            .as_deref()
+            .map(|key| key.starts_with("remove-onedrive"))
+            .unwrap_or(false);
+        column = column.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .bg(rgb(0x232329))
+                .rounded_lg()
+                .child(
+                    div()
+                        .text_color(rgb(0xffffff))
+                        .child("OneDrive 移除".to_string()),
+                )
+                .child(
+                    div().text_sm().text_color(rgb(0x9a9aa3)).child(
+                        "用官方解除安裝程式移除 OneDrive。檔案還在使用者資料夾的 OneDrive 目錄裡；\
+                    要裝回來可執行 winget install Microsoft.OneDrive。"
+                            .to_string(),
+                    ),
+                )
+                .child(
+                    div()
+                        .px_3()
+                        .py_1()
+                        .bg(rgb(if onedrive_armed { 0xd43d3d } else { 0x2e2e38 }))
+                        .rounded_md()
+                        .text_color(rgb(0xe8e8ea))
+                        .id("tool-remove-onedrive")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.run_tool_ui("remove-onedrive", &[], true, "OneDrive 移除");
+                            cx.notify();
+                        }))
+                        .child(
+                            if onedrive_armed {
+                                "確認移除？"
+                            } else {
+                                "移除 OneDrive"
+                            }
+                            .to_string(),
+                        ),
+                ),
+        );
+
+        div()
+            .flex_1()
+            .id("tools-scroll")
+            .overflow_y_scroll()
+            .child(column)
+    }
 }
 
 impl Render for WinRestApp {
@@ -2470,6 +2854,7 @@ impl Render for WinRestApp {
             Tab::Settings => self.render_settings_tab(cx).into_any_element(),
             Tab::Optimize => self.render_optimize_tab(cx).into_any_element(),
             Tab::Battery => self.render_battery_tab(cx).into_any_element(),
+            Tab::Tools => self.render_tools_tab(cx).into_any_element(),
         };
         div()
             .flex()
