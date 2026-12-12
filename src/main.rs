@@ -1,9 +1,9 @@
-//! WinRestSetting v0.6.1
+//! WinRestSetting v0.7.0
 //!
 //! 純 Rust 的 Windows 設定工具：
 //! - 音量：逐程式音量與主音量，參考 EarTrumpet（Windows Core Audio API）
 //! - 螢幕：逐螢幕亮度，參考 Twinkle Tray（DDC/CI, VCP 0x10；內建螢幕走 WMI）
-//! - 最佳化／自訂：參考 optimizerDuck 的設定內容，Rust 重寫（登錄／服務／
+//! - 最佳化／自訂：參考 optimizerDuck 與 winutil 的設定內容，Rust 重寫（登錄／服務／
 //!   排程／電源計畫，一次性套用，預設不啟動）
 //! - UI：GPUI 0.3（Zed 的 UI 框架）
 //!
@@ -16,6 +16,7 @@
 //!
 //! v0.6：最佳化第 2～5 批全做完（自訂 Gaming＋System 16 項、最佳化 Safe 32／Moderate 27／Risky 3；
 //! 可設定服務群組拆成 6 項，UI 共 67 項）。
+//! v0.7：最佳化第 6～7 批（參考 winutil：Safe 11 項＋Moderate 3 項，最佳化共 81 項）。
 //! 提權操作走命令列模式：`--optimize-apply <id> <on|off>`、
 //! `--optimize-choice <id> <index>`、`--optimize-revert <id>`、
 //! `--optimize-revert-all`，執行完即結束，不開 UI。
