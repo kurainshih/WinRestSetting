@@ -30,7 +30,7 @@ fn default_normalize_target() -> f32 {
     0.5
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default)]
     pub master_volume: Option<f32>,
@@ -75,6 +75,47 @@ pub struct Settings {
     /// 是否已提示過建立系統還原點（最佳化／自訂第一次套用前提示一次）。
     #[serde(default)]
     pub optimizer_restore_prompted: bool,
+    /// 裝置電量低電量門檻（%），低於或等於此值跳通知，預設 20。
+    #[serde(default = "default_battery_low_threshold")]
+    pub battery_low_threshold: u32,
+    /// 裝置電量輪詢間隔（秒），預設 60。
+    #[serde(default = "default_battery_poll_secs")]
+    pub battery_poll_secs: u32,
+    /// 隱藏的裝置電量 key（不顯示、不通知）。
+    #[serde(default)]
+    pub battery_hidden: Vec<String>,
+}
+
+fn default_battery_low_threshold() -> u32 {
+    20
+}
+
+fn default_battery_poll_secs() -> u32 {
+    60
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            master_volume: None,
+            session_volumes: HashMap::new(),
+            monitor_brightness: HashMap::new(),
+            process_muted: HashMap::new(),
+            process_steps: HashMap::new(),
+            process_normalize: HashMap::new(),
+            monitor_min: HashMap::new(),
+            monitor_max: HashMap::new(),
+            monitor_steps: HashMap::new(),
+            normalize_enabled: false,
+            normalize_target: default_normalize_target(),
+            schedule_enabled: false,
+            brightness_schedule: Vec::new(),
+            optimizer_restore_prompted: false,
+            battery_low_threshold: default_battery_low_threshold(),
+            battery_poll_secs: default_battery_poll_secs(),
+            battery_hidden: Vec::new(),
+        }
+    }
 }
 
 /// 逐程式音量步進（%），不在設定裡的程式用預設 5，範圍 1~25。
