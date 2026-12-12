@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.9.0 — 2026-12-12
+
+- **工具分頁（參考 winutil 行為，Rust 重寫）**：一鍵動作，不是開關。需管理員的工具走 UAC 提權、以 `--tool <id>` 命令列模式在主控台視窗執行（看得到進度）；破壞性工具（網路重設、Windows Update 重設、OneDrive 移除）要按兩次確認。
+  - **建立系統還原點**：WMI `SystemRestore.CreateRestorePoint`。
+  - **DNS 切換**：6 組預設（Cloudflare／Google／Quad9／AdGuard／Cloudflare 擋惡意／OpenDNS，含 IPv6）＋自動取得（DHCP）；寫入所有有 IP 的網卡介面登錄值並清除 DNS 快取；分頁顯示目前 DNS。
+  - **Windows 選用功能**：精選 10 項（.NET 3.5、Hyper-V、Windows 沙箱、WSL、Media Player、DirectPlay、Telnet、TFTP、NFS、列印成 PDF），DISM 啟用／停用；狀態背景查詢（DISM 輸出解析，同時認英文與繁中）。
+  - **修復工具**：DISM 系統映像修復、SFC 系統檔案檢查、網路重設（Winsock／TCP-IP／IP 更新）、Windows Update 重設（停服務、快取改名備份、重啟服務）。
+  - **OneDrive 移除**：結束 OneDrive 程序後跑官方 `OneDriveSetup.exe /uninstall`；檔案保留，winget 可裝回。
+- 驗證：Linux check／clippy（0 警告）／fmt 全過；16 個單元測試全過（新增 DISM 輸出解析與工具表一致性測試）；Windows 程式碼在隔離 crate 型別檢查通過。完整 Windows GUI 與工具實機執行仍未驗證。
+
 ## v0.8.0 — 2026-12-12
 
 - **裝置電量監控（第 1 階段，通用路徑）**：新增「裝置電量」分頁，顯示無線裝置電量。三條唯讀路徑：藍牙裝置讀 Windows 裝置屬性的電量值（SetupAPI＋DEVPROPKEY，就是「設定」App 顯示的那個）、Xbox 手把走 XInput（粗略等級換算約略百分比）、HID 裝置讀標準電量 usage（Battery Strength／Absolute State Of Charge，feature／input report）。參考 BatteryHub 的功能構想，程式碼 clean-room 重寫（對方 GPL-3.0，不翻譯原始碼，維持 MIT）。
