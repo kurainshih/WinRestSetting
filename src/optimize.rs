@@ -112,6 +112,8 @@ pub enum BackupEntry {
     UsbPower {
         states: Vec<crate::usbpower::UsbPowerState>,
     },
+    /// 保留儲存空間：套用前是否啟用（DISM 設定）。
+    ReservedStorage { old_enabled: bool },
 }
 
 /// `revert.json` 的內容：每項設定第一次套用前的舊值。
@@ -655,12 +657,10 @@ pub(crate) const fn bit(
     }
 }
 
-pub use crate::opt_customize::CUSTOMIZE_ITEMS;
 /// 自訂完整清單（47 項：第 1 批 31＋第 2 批 16）。
+pub use crate::opt_customize::CUSTOMIZE_ITEMS;
+/// 最佳化完整清單（第 3～7 批，81 項）。
 pub use crate::opt_table::OPTIMIZE_ITEMS;
-
-/// 最佳化完整清單（第 3～5 批，67 項：62 項原項目，
-/// 其中 DisableOptionalFeatureServices 拆成 6 個服務群組）。
 
 // ---------------------------------------------------------------------------
 // 條件判斷
@@ -1499,6 +1499,9 @@ fn restore_entries(entries: &[BackupEntry]) -> Result<(), String> {
                     return Err(format!("USB 省電還原失敗：{}", failed.join("、")));
                 }
             }
+            BackupEntry::ReservedStorage { old_enabled } => {
+                set_reserved_storage(*old_enabled)?;
+            }
         }
     }
     Ok(())
@@ -1674,6 +1677,8 @@ pub enum OptimizeKind {
     ConsolidateServiceHosts,
     /// 安裝高效能電源計畫：複製內建高效能計畫並啟用。
     PowerPlanInstall,
+    /// 保留儲存空間：用 DISM 停用／啟用（狀態也靠 DISM 查詢）。
+    ReservedStorage,
 }
 
 /// 最佳化項目的一筆（第 3～5 批）。
@@ -1755,7 +1760,8 @@ impl OptimizeItem {
             | OptimizeKind::NicPowerSaving
             | OptimizeKind::UsbPowerSaving
             | OptimizeKind::ConsolidateServiceHosts
-            | OptimizeKind::PowerPlanInstall => true,
+            | OptimizeKind::PowerPlanInstall
+            | OptimizeKind::ReservedStorage => true,
         }
     }
 }
@@ -2097,9 +2103,9 @@ fn dynamic_ops(item: &OptimizeItem) -> Result<(Vec<OptimizeOp>, Vec<OptimizeOp>)
             };
             Ok((vec![op.clone()], vec![op]))
         }
-        OptimizeKind::PowerPlanInstall | OptimizeKind::Static(_) => {
-            Err("此項目不走 dynamic_ops".to_string())
-        }
+        OptimizeKind::PowerPlanInstall
+        | OptimizeKind::Static(_)
+        | OptimizeKind::ReservedStorage => Err("此項目不走 dynamic_ops".to_string()),
     }
 }
 
@@ -2132,6 +2138,12 @@ pub fn optimize_item_state(item: &OptimizeItem) -> ItemState {
         OptimizeKind::UsbPowerSaving => match op_check(&OptimizeOp::UsbPower { enable: false }) {
             Some(true) => ItemState::On,
             Some(false) => ItemState::Off,
+            None => ItemState::Unknown,
+        },
+        OptimizeKind::ReservedStorage => match query_reserved_storage_enabled() {
+            // 保留儲存空間已停用＝此最佳化已套用。
+            Some(false) => ItemState::On,
+            Some(true) => ItemState::Off,
             None => ItemState::Unknown,
         },
         _ => match dynamic_ops(item) {
@@ -2193,6 +2205,7 @@ pub fn apply_optimize(id: &str) -> Result<String, String> {
         OptimizeKind::UsbPowerSaving => {
             run_op(&OptimizeOp::UsbPower { enable: false })?;
         }
+        OptimizeKind::ReservedStorage => set_reserved_storage(false)?,
         _ => {
             let (ops, _) = dynamic_ops(item)?;
             run_ops(&ops)?;
@@ -2269,6 +2282,67 @@ fn install_power_plan() -> Result<(), String> {
     Err("最佳化／自訂僅支援 Windows".to_string())
 }
 
+/// 解析 `DISM /Online /Get-ReservedStorageState` 的輸出，判斷保留儲存空間
+/// 目前是否啟用。輸出是本地化的，所以同時認英文與繁中關鍵字；
+/// 英文 "disabled" 包含 "enabled" 子字串，必須先檢查 disabled。
+/// 純函式，可單元測試。只在 Windows 用（Linux 的查詢是 stub）。
+#[allow(dead_code)]
+pub fn parse_reserved_storage_state(text: &str) -> Option<bool> {
+    let lower = text.to_lowercase();
+    if lower.contains("disabled") || text.contains("停用") {
+        Some(false)
+    } else if lower.contains("enabled") || text.contains("啟用") {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// 查詢保留儲存空間目前是否啟用（走 DISM）。查不到回 `None`。
+#[cfg(windows)]
+fn query_reserved_storage_enabled() -> Option<bool> {
+    let output = std::process::Command::new("DISM")
+        .args(["/Online", "/Get-ReservedStorageState"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_reserved_storage_state(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[cfg(not(windows))]
+fn query_reserved_storage_enabled() -> Option<bool> {
+    None
+}
+
+/// 啟用／停用保留儲存空間（走 DISM，需管理員權限）。
+#[cfg(windows)]
+fn set_reserved_storage(enabled: bool) -> Result<(), String> {
+    let state = if enabled {
+        "/State:Enabled"
+    } else {
+        "/State:Disabled"
+    };
+    let output = std::process::Command::new("DISM")
+        .args(["/Online", "/Set-ReservedStorageState", state])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "DISM 設定保留儲存空間失敗：{}",
+            String::from_utf8_lossy(&output.stdout).trim()
+        ))
+    }
+}
+
+#[cfg(not(windows))]
+fn set_reserved_storage(_enabled: bool) -> Result<(), String> {
+    Err("最佳化／自訂僅支援 Windows".to_string())
+}
+
 /// 收集一個最佳化項目第一次套用前的備份。
 fn ensure_backup_optimize(item: &OptimizeItem) -> Result<(), String> {
     let mut store = load_revert();
@@ -2293,6 +2367,11 @@ fn ensure_backup_optimize(item: &OptimizeItem) -> Result<(), String> {
                 entries.push(BackupEntry::UsbPower {
                     states: crate::usbpower::capture(),
                 });
+            }
+            OptimizeKind::ReservedStorage => {
+                if let Some(old_enabled) = query_reserved_storage_enabled() {
+                    entries.push(BackupEntry::ReservedStorage { old_enabled });
+                }
             }
             _ => {
                 if let Ok((ops, _)) = dynamic_ops(item) {
@@ -2650,8 +2729,8 @@ mod tests {
     }
 
     #[test]
-    fn optimize_table_has_67_items() {
-        assert_eq!(OPTIMIZE_ITEMS.len(), 67);
+    fn optimize_table_has_81_items() {
+        assert_eq!(OPTIMIZE_ITEMS.len(), 81);
         let mut ids = std::collections::HashSet::new();
         for item in OPTIMIZE_ITEMS {
             assert!(ids.insert(item.id), "重複的 id：{}", item.id);
@@ -2666,14 +2745,12 @@ mod tests {
                     | "UserExperience"
                     | "Performance"
             ));
-            // 風險與批次對應：Safe→3、Moderate→4、Risky→5。
-            assert_eq!(
-                item.batch,
-                match item.risk {
-                    Risk::Safe => 3,
-                    Risk::Moderate => 4,
-                    Risk::Risky => 5,
-                },
+            // 風險與批次對應：Safe→3／6、Moderate→4／7、Risky→5。
+            assert!(
+                matches!(
+                    (item.risk, item.batch),
+                    (Risk::Safe, 3 | 6) | (Risk::Moderate, 4 | 7) | (Risk::Risky, 5)
+                ),
                 "{} 批次與風險不符",
                 item.id
             );
@@ -2693,9 +2770,13 @@ mod tests {
         let batch3 = OPTIMIZE_ITEMS.iter().filter(|i| i.batch == 3).count();
         let batch4 = OPTIMIZE_ITEMS.iter().filter(|i| i.batch == 4).count();
         let batch5 = OPTIMIZE_ITEMS.iter().filter(|i| i.batch == 5).count();
+        let batch6 = OPTIMIZE_ITEMS.iter().filter(|i| i.batch == 6).count();
+        let batch7 = OPTIMIZE_ITEMS.iter().filter(|i| i.batch == 7).count();
         assert_eq!(batch3, 32);
         assert_eq!(batch4, 32);
         assert_eq!(batch5, 3);
+        assert_eq!(batch6, 11);
+        assert_eq!(batch7, 3);
         // 自訂與最佳化的 id 不可重複。
         for item in OPTIMIZE_ITEMS {
             assert!(
@@ -2719,6 +2800,29 @@ mod tests {
         assert_eq!(guid, "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
         assert_eq!(name, "High performance");
         assert!(parse_power_scheme("沒有 GUID").is_none());
+    }
+
+    #[test]
+    fn parse_reserved_storage_state_reads_dism_output() {
+        // 英文輸出："disabled" 包含 "enabled" 子字串，必須先比對 disabled。
+        assert_eq!(
+            parse_reserved_storage_state("Reserved storage is disabled."),
+            Some(false)
+        );
+        assert_eq!(
+            parse_reserved_storage_state("Reserved storage is enabled."),
+            Some(true)
+        );
+        // 繁中輸出（本地化關鍵字）。
+        assert_eq!(
+            parse_reserved_storage_state("保留的儲存空間已停用。"),
+            Some(false)
+        );
+        assert_eq!(
+            parse_reserved_storage_state("保留的儲存空間已啟用。"),
+            Some(true)
+        );
+        assert_eq!(parse_reserved_storage_state("無法辨識的輸出"), None);
     }
 
     #[test]
