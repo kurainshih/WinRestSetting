@@ -8,6 +8,7 @@
 - **系統匣**：關閉主視窗後程式常駐系統匣，點匣圖示或右鍵選單操作；支援開機啟動（HKCU Run 登錄機碼）與全域快捷鍵（Ctrl+Alt+↑/↓ 音量、Ctrl+Alt+M 靜音、Ctrl+Alt+Shift+↑/↓ 亮度）。
 - **細部設定**：「設定」分頁可調逐程式預設音量／靜音／步進、逐螢幕亮度上下限／步進；支援音量正規化（依峰值自動微調）與亮度排程（依時間自動調暗，支援跨夜）。
 - **裝置電量**：「裝置電量」分頁顯示無線滑鼠／鍵盤／耳機／手把電量（藍牙裝置屬性、XInput、HID 標準電量 usage 三條通用路徑），背景每 60 秒檢查，低電量跳氣球通知；可調門檻、可隱藏裝置。參考 [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) 的功能構想，程式碼 clean-room 重寫（對方是 GPL-3.0，不翻譯其原始碼）。
+- **工具**：「工具」分頁的一鍵動作：建立系統還原點、DNS 切換（Cloudflare／Google／Quad9／AdGuard 等預設＋自動取得）、Windows 選用功能開關（.NET 3.5、Hyper-V、沙箱、WSL 等，DISM）、修復工具（DISM／SFC／網路重設／Windows Update 重設）、OneDrive 移除。需管理員的工具走 UAC 提權在主控台視窗執行，破壞性工具要按兩次確認。
 - **最佳化／自訂**：「最佳化」分頁收錄參考 [optimizerDuck](https://github.com/itsfatduck/optimizerDuck) 與 [winutil](https://github.com/ChrisTitusTech/winutil) 的系統設定，全部以 Rust 重寫：自訂 47 項（桌面、喜好設定、遊戲、系統功能）＋最佳化 81 項（AI、隱私、效能、電源、顯示卡、臃腫軟體等，Safe／Moderate／Risky 三級）；一次性套用，第一次套用前會備份舊值到 `revert.json`，可一鍵還原；需管理員權限的項目走 UAC 提權。完整對照清單與分批計畫見 [docs/optimizer-plan.md](docs/optimizer-plan.md)。
 
 > 注意：GPUI 仍是 pre-1.0，API 可能在版本間 breaking change。本專案釘選 `gpui = 0.3.0`。
@@ -61,6 +62,7 @@ src/
 ├── usbpower.rs        # USB 省電（WMI MSPower_DeviceEnable，USB root hub）
 ├── battery.rs         # 裝置電量監控（藍牙屬性／XInput／HID 通用電量）
 ├── notify.rs          # 系統匣氣球通知（低電量提醒）
+├── tools.rs           # 工具類：還原點／DNS／Windows 功能／修復／OneDrive 移除
 ├── elevate.rs         # 提權 helper：UAC 提權重啟自己執行管理員操作
 └── tray.rs            # 系統匣＋全域快捷鍵＋背景引擎（正規化／排程 tick）
 ```
@@ -69,7 +71,13 @@ src/
 所以 `cargo check` 在 Linux 上也能跑，`cargo check --target x86_64-pc-windows-msvc`
 會檢查真正的 Windows 實作。
 
-## 已知限制（v0.8）
+## 已知限制（v0.9）
+
+- **工具類是一鍵動作、沒有還原備份**：DNS 切換可改回自動取得；Windows 功能可再切換；網路重設與 Windows Update 重設不可逆（舊快取改名為 `.old` 保留）；OneDrive 移除後要用 winget 裝回。
+- **Windows 功能狀態靠 DISM 查詢**（背景載入，約數秒）；啟用／停用部分功能需重新開機。
+- **DNS 切換寫入所有有 IP 的網卡介面**（IPv4＋IPv6），不分有線無線。
+
+## 已知限制（v0.8，仍適用）
 
 - **裝置電量目前只有通用路徑**：藍牙裝置（Windows 裝置屬性）、Xbox 手把（XInput 粗略等級換算）、支援標準 HID 電量 usage 的裝置。Logitech／Razer 等走廠商專屬協定的滑鼠鍵盤還讀不到，之後版本再補；充電狀態通用路徑多半讀不到，不會顯示。
 - **低電量通知走氣球通知**：同一台裝置只通知一次，充回門檻 +5% 以上後才會再通知。
@@ -107,8 +115,8 @@ src/
 
 ## 路線圖
 
-- v0.8（本版）：裝置電量監控第 1 階段（藍牙／XInput／HID 通用電量＋低電量通知）
-- v0.9：內建工具類（系統還原點、DNS 切換、OneDrive 移除、Windows 功能開關、修復工具）＋裝置電量廠商協定（Logitech／Razer 等）
+- v0.9（本版）：工具分頁（系統還原點、DNS 切換、Windows 選用功能、修復工具、OneDrive 移除）
+- 之後：裝置電量廠商協定（Logitech／Razer／SteelSeries 等）、WinRT BLE 直讀
 - 之後：自訂全域快捷鍵、開機時不顯示主視窗、托盤音量快速調整
 
 ## 開發
