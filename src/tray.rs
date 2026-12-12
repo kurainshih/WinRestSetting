@@ -57,6 +57,8 @@ pub enum TrayCommand {
     StartupChanged(bool),
     /// 顯示在狀態列的訊息。
     Status(String),
+    /// Windows 選用功能狀態查詢完成（背景執行緒送回，feature id → 是否啟用）。
+    FeatureStates(std::collections::HashMap<String, bool>),
 }
 
 /// 主執行緒 → 匣執行緒。
@@ -71,6 +73,8 @@ pub enum TrayRequest {
 pub struct TrayHandle {
     /// 接收匣執行緒送來的命令（主執行緒的 bridge task 輪詢）。
     pub commands: mpsc::Receiver<TrayCommand>,
+    /// 送命令給主執行緒的 clone（UI 背景工作回報結果用）。
+    pub commands_tx: mpsc::Sender<TrayCommand>,
     /// 送命令給匣執行緒。
     pub requests: mpsc::Sender<TrayRequest>,
 }
@@ -78,8 +82,7 @@ pub struct TrayHandle {
 /// 啟動匣執行緒（Windows）或空轉執行緒（非 Windows），回傳溝通用的 channel。
 pub fn start() -> TrayHandle {
     let (cmd_tx, cmd_rx) = mpsc::channel::<TrayCommand>();
-    #[cfg(not(windows))]
-    let _ = cmd_tx;
+    let commands_tx = cmd_tx.clone();
     let (req_tx, req_rx) = mpsc::channel::<TrayRequest>();
     #[cfg(windows)]
     {
@@ -92,6 +95,7 @@ pub fn start() -> TrayHandle {
     }
     TrayHandle {
         commands: cmd_rx,
+        commands_tx,
         requests: req_tx,
     }
 }
