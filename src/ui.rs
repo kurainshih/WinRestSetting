@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 
 use crate::audio::{self, AudioSession, MasterVolume};
+use crate::battery::{self, BatteryDevice};
 use crate::display::{self, BrightnessSource, Monitor};
 use crate::elevate;
 use crate::normalize;
@@ -35,6 +36,7 @@ enum Tab {
     Display,
     Settings,
     Optimize,
+    Battery,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +94,8 @@ pub struct WinRestApp {
     optimize_choices: HashMap<String, Option<usize>>,
     /// 高風險項目已進入「再按一次確認」狀態的 id（只同時有一個）。
     confirm_risky: Option<String>,
+    /// 裝置電量清單（切到電量分頁或按重新整理時更新）。
+    battery_devices: Vec<BatteryDevice>,
 }
 
 fn step_button(label: &str) -> Div {
@@ -120,6 +124,7 @@ impl WinRestApp {
             optimize_toggles: HashMap::new(),
             optimize_choices: HashMap::new(),
             confirm_risky: None,
+            battery_devices: Vec::new(),
         };
         app.refresh();
         if cfg!(windows) {
@@ -185,6 +190,34 @@ impl WinRestApp {
             );
         }
         self.refresh_optimize();
+        if self.tab == Tab::Battery {
+            self.refresh_battery();
+        }
+    }
+
+    /// 重讀裝置電量清單（藍牙／XInput／HID 通用路徑）。
+    fn refresh_battery(&mut self) {
+        match battery::controller().devices() {
+            Ok(devices) => self.battery_devices = devices,
+            Err(e) => self.status = e.to_string(),
+        }
+    }
+
+    /// 切換某台裝置是否隱藏（不顯示、不跳低電量通知）。
+    fn toggle_battery_hidden(&mut self, key: &str) {
+        if let Some(pos) = self.settings.battery_hidden.iter().position(|k| k == key) {
+            self.settings.battery_hidden.remove(pos);
+        } else {
+            self.settings.battery_hidden.push(key.to_string());
+        }
+        self.persist();
+    }
+
+    /// 調整低電量通知門檻（5~50%，5% 步進）。
+    fn adjust_battery_threshold(&mut self, direction: i32) {
+        let next = self.settings.battery_low_threshold as i32 + direction * 5;
+        self.settings.battery_low_threshold = next.clamp(5, 50) as u32;
+        self.persist();
     }
 
     /// 重讀最佳化／自訂項目的目前狀態（開關／下拉選項）。
@@ -1019,6 +1052,25 @@ impl WinRestApp {
                         cx.notify();
                     }))
                     .child("最佳化".to_string()),
+            )
+            .child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgb(if self.tab == Tab::Battery {
+                        0x4f8cff
+                    } else {
+                        0x2e2e38
+                    }))
+                    .text_color(rgb(0xffffff))
+                    .id("tab-battery")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.tab = Tab::Battery;
+                        this.refresh_battery();
+                        cx.notify();
+                    }))
+                    .child("裝置電量".to_string()),
             )
             .child(div().flex_1().child("".to_string()))
             .child(
@@ -2224,6 +2276,190 @@ impl WinRestApp {
                     ),
             )
     }
+
+    /// 裝置電量分頁：無線滑鼠／鍵盤／耳機／手把電量（通用路徑）。
+    fn render_battery_tab(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let threshold = self.settings.battery_low_threshold;
+        let mut column = div().flex().flex_col().gap_3();
+
+        column =
+            column.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .bg(rgb(0x232329))
+                    .rounded_lg()
+                    .child(
+                        div()
+                            .text_color(rgb(0xffffff))
+                            .child("裝置電量（藍牙／XInput／HID 通用路徑）".to_string()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_sm()
+                            .text_color(rgb(0x9a9aa3))
+                            .child(format!(
+                                "每 {} 秒在背景檢查一次，電量 ≤ {}% 時跳通知（同一台只通知一次，\
+                        充回門檻以上後才會再通知）。Xbox 手把只有粗略等級，百分比是約略值。",
+                                self.settings.battery_poll_secs, threshold
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(0xe8e8ea))
+                                    .child("低電量門檻".to_string()),
+                            )
+                            .child(step_button("−").id("battery-threshold-down").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.adjust_battery_threshold(-1);
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(0xffffff))
+                                    .child(format!("{threshold}%")),
+                            )
+                            .child(step_button("＋").id("battery-threshold-up").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.adjust_battery_threshold(1);
+                                    cx.notify();
+                                }),
+                            )),
+                    ),
+            );
+
+        let visible: Vec<&BatteryDevice> = self
+            .battery_devices
+            .iter()
+            .filter(|d| !self.settings.battery_hidden.contains(&d.key))
+            .collect();
+        let hidden: Vec<&BatteryDevice> = self
+            .battery_devices
+            .iter()
+            .filter(|d| self.settings.battery_hidden.contains(&d.key))
+            .collect();
+
+        if self.battery_devices.is_empty() {
+            column = column.child(
+                div()
+                    .p_3()
+                    .bg(rgb(0x232329))
+                    .rounded_lg()
+                    .text_sm()
+                    .text_color(rgb(0x9a9aa3))
+                    .child(
+                        "目前讀不到任何裝置電量。藍牙裝置要先配對並連線；\
+                        部分品牌滑鼠／鍵盤走廠商專屬協定，通用路徑讀不到（之後版本再補）。"
+                            .to_string(),
+                    ),
+            );
+        } else {
+            let mut card = div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .bg(rgb(0x232329))
+                .rounded_lg()
+                .child(
+                    div()
+                        .text_color(rgb(0xffffff))
+                        .child(format!("裝置（{} 台）", visible.len())),
+                );
+            for device in &visible {
+                card = card.child(self.render_battery_row(device, false, cx));
+            }
+            if !hidden.is_empty() {
+                card = card.child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(0x9a9aa3))
+                        .child(format!("已隱藏（{} 台）", hidden.len())),
+                );
+                for device in &hidden {
+                    card = card.child(self.render_battery_row(device, true, cx));
+                }
+            }
+            column = column.child(card);
+        }
+
+        div()
+            .flex_1()
+            .id("battery-scroll")
+            .overflow_y_scroll()
+            .child(column)
+    }
+
+    fn render_battery_row(
+        &self,
+        device: &BatteryDevice,
+        hidden: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let threshold = self.settings.battery_low_threshold;
+        let low = device
+            .percent
+            .map(|p| u32::from(p) <= threshold)
+            .unwrap_or(false);
+        let percent_text = match device.percent {
+            Some(p) if device.charging => format!("{p}% ⚡"),
+            Some(p) => format!("{p}%"),
+            None => "—".to_string(),
+        };
+        let key = device.key.clone();
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_color(rgb(if hidden { 0x9a9aa3 } else { 0xffffff }))
+                            .child(device.name.clone()),
+                    )
+                    .child(div().text_sm().text_color(rgb(0x9a9aa3)).child(format!(
+                        "{} · {}{}",
+                        device.kind.label(),
+                        device.source,
+                        if device.connected {
+                            ""
+                        } else {
+                            " · 未連線"
+                        }
+                    ))),
+            )
+            .child(
+                div()
+                    .text_lg()
+                    .text_color(rgb(if low { 0xd43d3d } else { 0xffffff }))
+                    .child(percent_text),
+            )
+            .child(
+                step_button(if hidden { "顯示" } else { "隱藏" })
+                    .id(format!("battery-hide-{}", device.key))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_battery_hidden(&key.clone());
+                        cx.notify();
+                    })),
+            )
+    }
 }
 
 impl Render for WinRestApp {
@@ -2233,6 +2469,7 @@ impl Render for WinRestApp {
             Tab::Display => self.render_display_tab(cx).into_any_element(),
             Tab::Settings => self.render_settings_tab(cx).into_any_element(),
             Tab::Optimize => self.render_optimize_tab(cx).into_any_element(),
+            Tab::Battery => self.render_battery_tab(cx).into_any_element(),
         };
         div()
             .flex()
