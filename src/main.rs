@@ -1,4 +1,4 @@
-//! WinRestSetting v0.8.0
+//! WinRestSetting v0.9.0
 //!
 //! 純 Rust 的 Windows 設定工具：
 //! - 音量：逐程式音量與主音量，參考 EarTrumpet（Windows Core Audio API）
@@ -19,6 +19,9 @@
 //! v0.7：最佳化第 6～7 批（參考 winutil：Safe 11 項＋Moderate 3 項，最佳化共 81 項）。
 //! v0.8：裝置電量監控第 1 階段（藍牙裝置屬性／XInput／HID 通用電量，
 //! 低電量氣球通知；參考 BatteryHub 功能構想，clean-room 重寫）。
+//! v0.9：工具分頁（系統還原點／DNS 切換／Windows 選用功能／修復工具／
+//! OneDrive 移除；參考 winutil 行為，Rust 重寫）。提權工具走
+//! `--tool <id> [args]` 命令列模式在主控台視窗執行。
 //! 提權操作走命令列模式：`--optimize-apply <id> <on|off>`、
 //! `--optimize-choice <id> <index>`、`--optimize-revert <id>`、
 //! `--optimize-revert-all`，執行完即結束，不開 UI。
@@ -35,6 +38,7 @@ mod optimize;
 mod schedule;
 mod settings;
 mod startup;
+mod tools;
 mod tray;
 mod ui;
 mod usbpower;
@@ -105,7 +109,12 @@ fn run_optimize_cli(args: &[String]) -> i32 {
     }
 }
 
-fn open_main_window(cx: &mut App, shared: &SharedEntity, tray_tx: mpsc::Sender<TrayRequest>) {
+fn open_main_window(
+    cx: &mut App,
+    shared: &SharedEntity,
+    tray_tx: mpsc::Sender<TrayRequest>,
+    cmd_tx: mpsc::Sender<TrayCommand>,
+) {
     let bounds = Bounds::centered(None, size(px(760.), px(600.)), cx);
     let shared = shared.clone();
     cx.open_window(
@@ -120,7 +129,7 @@ fn open_main_window(cx: &mut App, shared: &SharedEntity, tray_tx: mpsc::Sender<T
         },
         move |_, cx| {
             cx.new(|cx| {
-                let app = ui::WinRestApp::new(Some(tray_tx));
+                let app = ui::WinRestApp::new(Some(tray_tx), Some(cmd_tx));
                 *shared.lock().unwrap() = Some(cx.entity());
                 app
             })
@@ -135,12 +144,31 @@ fn main() {
     if args.len() >= 2 && args[1].starts_with("--optimize-") {
         std::process::exit(run_optimize_cli(&args[1..]));
     }
+    // 提權 helper 模式：執行指定的工具後即結束，不開 UI（進度印在主控台）。
+    if args.len() >= 3 && args[1] == "--tool" {
+        let tool_args: Vec<&str> = args[3..].iter().map(String::as_str).collect();
+        match tools::run_tool(&args[2], &tool_args) {
+            Ok(message) => {
+                println!("{message}");
+                println!("（5 秒後自動關閉）");
+                std::thread::sleep(Duration::from_secs(5));
+                std::process::exit(0);
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                println!("（5 秒後自動關閉）");
+                std::thread::sleep(Duration::from_secs(5));
+                std::process::exit(1);
+            }
+        }
+    }
 
     application()
         .with_quit_mode(QuitMode::Explicit)
         .run(|cx: &mut App| {
             let tray_handle = tray::start();
             let cmd_rx = tray_handle.commands;
+            let cmd_tx = tray_handle.commands_tx;
             let req_tx = tray_handle.requests;
             let shared: SharedEntity = Arc::new(Mutex::new(None));
 
@@ -150,7 +178,7 @@ fn main() {
             cx.on_window_closed(move |_, _| *shared_for_close.lock().unwrap() = None)
                 .detach();
 
-            open_main_window(cx, &shared, req_tx.clone());
+            open_main_window(cx, &shared, req_tx.clone(), cmd_tx.clone());
             cx.activate(true);
 
             // Bridge：把匣執行緒的命令轉進 GPUI。每 100ms 輪詢一次。
@@ -172,8 +200,9 @@ fn main() {
                                 } else {
                                     let shared = shared_for_bridge.clone();
                                     let req_tx = req_tx.clone();
+                                    let cmd_tx = cmd_tx.clone();
                                     cx.update(|cx| {
-                                        open_main_window(cx, &shared, req_tx);
+                                        open_main_window(cx, &shared, req_tx, cmd_tx);
                                     });
                                 }
                             }
@@ -183,8 +212,9 @@ fn main() {
                                 } else {
                                     let shared = shared_for_bridge.clone();
                                     let req_tx = req_tx.clone();
+                                    let cmd_tx = cmd_tx.clone();
                                     cx.update(|cx| {
-                                        open_main_window(cx, &shared, req_tx);
+                                        open_main_window(cx, &shared, req_tx, cmd_tx);
                                     });
                                 }
                             }
@@ -203,6 +233,14 @@ fn main() {
                                 if let Some(entity) = shared_for_bridge.lock().unwrap().clone() {
                                     cx.update_entity(&entity, |app, cx| {
                                         app.set_startup_enabled(enabled);
+                                        cx.notify();
+                                    });
+                                }
+                            }
+                            TrayCommand::FeatureStates(states) => {
+                                if let Some(entity) = shared_for_bridge.lock().unwrap().clone() {
+                                    cx.update_entity(&entity, |app, cx| {
+                                        app.set_feature_states(states);
                                         cx.notify();
                                     });
                                 }
