@@ -19,13 +19,24 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 #[cfg(windows)]
+use std::collections::HashSet;
+#[cfg(windows)]
+use std::time::Instant;
+
+#[cfg(windows)]
 use crate::audio;
+#[cfg(windows)]
+use crate::battery;
 #[cfg(windows)]
 use crate::display;
 #[cfg(windows)]
 use crate::normalize;
 #[cfg(windows)]
+use crate::notify;
+#[cfg(windows)]
 use crate::schedule;
+#[cfg(windows)]
+use crate::settings;
 #[cfg(windows)]
 use crate::startup;
 
@@ -351,6 +362,9 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
     if scheduler.tick() {
         let _ = cmd_tx.send(TrayCommand::Refresh);
     }
+    // 裝置電量監控：依設定間隔輪詢，低電量跳氣球通知（每台只通知一次）。
+    let mut battery_notified: HashSet<String> = HashSet::new();
+    let mut next_battery_check = Instant::now();
     let mut loop_count: u32 = 0;
 
     loop {
@@ -430,7 +444,42 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         if loop_count % 1500 == 0 && scheduler.tick() {
             let _ = cmd_tx.send(TrayCommand::Refresh);
         }
+        // 裝置電量：間隔到就檢查（到期時才重讀設定，改間隔不用重啟）。
+        if Instant::now() >= next_battery_check {
+            let poll_secs = settings::load().battery_poll_secs.max(10) as u64;
+            next_battery_check = Instant::now() + Duration::from_secs(poll_secs);
+            battery_tick(&mut battery_notified);
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
     // 離開迴圈時 _tray_icon 被 drop，系統匣圖示隨之移除。
+}
+
+/// 裝置電量檢查：低於門檻且沒通知過的裝置跳氣球通知；
+/// 充回門檻 +5% 以上後清除通知紀錄（下次低電量會再通知）。
+#[cfg(windows)]
+fn battery_tick(notified: &mut HashSet<String>) {
+    let settings = settings::load();
+    let threshold = settings.battery_low_threshold;
+    let Ok(devices) = battery::controller().devices() else {
+        return;
+    };
+    for device in &devices {
+        if settings.battery_hidden.contains(&device.key) {
+            continue;
+        }
+        let Some(percent) = device.percent else {
+            continue;
+        };
+        if u32::from(percent) <= threshold && !device.charging {
+            if notified.insert(device.key.clone()) {
+                notify::show_balloon(
+                    "裝置電量低",
+                    &format!("{} 只剩 {}%，建議充電。", device.name, percent),
+                );
+            }
+        } else if u32::from(percent) > threshold + 5 {
+            notified.remove(&device.key);
+        }
+    }
 }
