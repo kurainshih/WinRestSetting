@@ -250,16 +250,14 @@ impl WinRestApp {
             .flatten()
             .unwrap_or(false);
         let turning_on = !current;
-        if turning_on {
-            if let Some(item) = optimize::optimize_item_by_id(id)
-                && item.risk == optimize::Risk::Risky
-            {
-                if self.confirm_risky.as_deref() != Some(id) {
-                    self.confirm_risky = Some(id.to_string());
-                    self.status = format!("「{}」是高風險項目，再按一次確認套用。", item.name);
-                    return;
-                }
-            }
+        if turning_on
+            && let Some(item) = optimize::optimize_item_by_id(id)
+            && item.risk == optimize::Risk::Risky
+            && self.confirm_risky.as_deref() != Some(id)
+        {
+            self.confirm_risky = Some(id.to_string());
+            self.status = format!("「{}」是高風險項目，再按一次確認套用。", item.name);
+            return;
         }
         self.confirm_risky = None;
         self.apply_optimize_with_elevation(id, turning_on, None);
@@ -1909,7 +1907,7 @@ impl WinRestApp {
             .child(column)
     }
 
-    /// 最佳化／自訂分頁（v0.6）：自訂 47 項＋最佳化 67 項。
+    /// 最佳化／自訂分頁：自訂 47 項＋最佳化 81 項。
     /// 開關點一下切換，下拉點一下換下一個選項；第一次套用前會備份舊值。
     fn render_optimize_tab(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut column = div().flex().flex_col().gap_3();
@@ -1925,7 +1923,7 @@ impl WinRestApp {
                 .child(
                     div()
                         .text_color(rgb(0xffffff))
-                        .child("最佳化與自訂設定（自訂 47 項＋最佳化 67 項）".to_string()),
+                        .child("最佳化與自訂設定（自訂 47 項＋最佳化 81 項）".to_string()),
                 )
                 .child(
                     div().flex_1().text_sm().text_color(rgb(0x9a9aa3)).child(
@@ -2008,12 +2006,14 @@ impl WinRestApp {
             }
         }
 
-        // 最佳化：第 3 批（安全）／第 4 批（中等）／第 5 批（高風險），
-        // 每批再依原分類分組。
+        // 最佳化：第 3 批（安全）／第 4 批（中等）／第 5 批（高風險）／
+        // 第 6 批（安全，winutil）／第 7 批（中等，winutil），每批再依原分類分組。
         for (batch, batch_name) in [
             (3u8, "第 3 批 · 安全"),
             (4u8, "第 4 批 · 中等"),
             (5u8, "第 5 批 · 高風險"),
+            (6u8, "第 6 批 · 安全"),
+            (7u8, "第 7 批 · 中等"),
         ] {
             for (category, category_name) in [
                 ("AI", "AI"),
