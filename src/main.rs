@@ -1,4 +1,4 @@
-//! WinRestSetting v0.7.0
+//! WinRestSetting v0.8.0
 //!
 //! 純 Rust 的 Windows 設定工具：
 //! - 音量：逐程式音量與主音量，參考 EarTrumpet（Windows Core Audio API）
@@ -17,14 +17,18 @@
 //! v0.6：最佳化第 2～5 批全做完（自訂 Gaming＋System 16 項、最佳化 Safe 32／Moderate 27／Risky 3；
 //! 可設定服務群組拆成 6 項，UI 共 67 項）。
 //! v0.7：最佳化第 6～7 批（參考 winutil：Safe 11 項＋Moderate 3 項，最佳化共 81 項）。
+//! v0.8：裝置電量監控第 1 階段（藍牙裝置屬性／XInput／HID 通用電量，
+//! 低電量氣球通知；參考 BatteryHub 功能構想，clean-room 重寫）。
 //! 提權操作走命令列模式：`--optimize-apply <id> <on|off>`、
 //! `--optimize-choice <id> <index>`、`--optimize-revert <id>`、
 //! `--optimize-revert-all`，執行完即結束，不開 UI。
 
 mod audio;
+mod battery;
 mod display;
 mod elevate;
 mod normalize;
+mod notify;
 mod opt_customize;
 mod opt_table;
 mod optimize;
