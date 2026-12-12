@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.0 — 2026-12-12
+
+- **裝置電量監控（第 1 階段，通用路徑）**：新增「裝置電量」分頁，顯示無線裝置電量。三條唯讀路徑：藍牙裝置讀 Windows 裝置屬性的電量值（SetupAPI＋DEVPROPKEY，就是「設定」App 顯示的那個）、Xbox 手把走 XInput（粗略等級換算約略百分比）、HID 裝置讀標準電量 usage（Battery Strength／Absolute State Of Charge，feature／input report）。參考 BatteryHub 的功能構想，程式碼 clean-room 重寫（對方 GPL-3.0，不翻譯原始碼，維持 MIT）。
+- **低電量通知**：匣執行緒背景每 60 秒（可調）檢查，電量 ≤ 門檻（預設 20%，分頁可調 5~50%）跳氣球通知，同一台只通知一次、充回門檻 +5% 後才再通知；裝置可隱藏（不顯示、不通知），設定存 `settings.json`。
+- 氣球通知走自建隱藏視窗＋`Shell_NotifyIconW`（tray-icon 沒有公開它註冊圖示的 uID）。
+- 驗證：Linux check／clippy（0 警告）／fmt 全過；Windows 程式碼在隔離 crate 型別檢查通過。完整 Windows GUI 與實機裝置電量讀取仍未驗證（需在有藍牙裝置的 Windows 上實測）。
+
 ## v0.7.0 — 2026-12-12
 
 - **第 6 批最佳化（11 項 Safe，參考 winutil）**：停用鎖定畫面、隱藏設定首頁、停用登入畫面模糊、捲軸永遠顯示、停用視窗貼齊、BSoD 詳細模式、隱藏檔案總管 Home／Gallery、停用 Storage Sense、停用 WPBT、停用通知中心、停用 Teredo。全是宣告式登錄（Teredo 另加 `netsh` 立即生效），進現有引擎，套用前一樣備份舊值、可一鍵還原。
