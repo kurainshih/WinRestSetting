@@ -1,0 +1,1495 @@
+//! 工作列彈出視窗（v0.10）：EarTrumpet 風格的音量面板與 Twinkle Tray 風格的亮度面板。
+//!
+//! 行為跟 Windows 內建的音量／網路彈出視窗一樣：
+//! - 左鍵點系統匣的喇叭圖示 → 音量面板；點太陽圖示 → 亮度面板。
+//! - 面板貼在工作列旁（工作列在下就出現在右下角、在左就出現在左下角…），
+//!   出現在被點的匣圖示所在的那台螢幕上。
+//! - 點面板以外的地方（面板失去焦點）或按 Esc 就收起來；再點一次同一個圖示也會收起。
+//! - 面板沒有標題列、不佔工作列按鈕（GPUI 的 `WindowKind::PopUp`＝
+//!   `WS_EX_TOOLWINDOW | WS_EX_TOPMOST`），背景是壓克力模糊，Win11 圓角。
+//!
+//! 音量面板：最上面是預設輸出裝置的主音量，下面每個發聲中的程式一列；
+//! 點左邊的圖示切換靜音，拖曳滑桿或在滑桿上滾滑鼠滾輪調整（滾輪一格 2%）。
+//! 亮度面板：每台螢幕一列，拖曳或滾輪調整；讀 DDC/CI 很慢，所以先顯示上次的快取，
+//! 再在背景重讀；寫入亮度也丟到背景執行緒，拖曳時只送最新的值，不會卡畫面。
+//!
+//! 面板改的值會寫進 `settings.json`（跟主視窗同一份），再通知主視窗重讀設定。
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+use std::sync::{Mutex, OnceLock, mpsc};
+use std::time::{Duration, Instant};
+
+use gpui::{
+    App, Bounds, Context, Div, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Rgba, ScrollDelta, ScrollEvent, Size, Stateful,
+    Subscription, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
+    WindowOptions, div, point, prelude::*, px, relative, rgb, rgba, size,
+};
+
+use crate::audio::{self, AudioSession, MasterVolume};
+use crate::display::{self, Monitor};
+use crate::settings::{self, Settings};
+use crate::theme;
+use crate::tray::TrayCommand;
+
+// ---------- 版面常數（邏輯像素） ----------
+
+/// 面板寬度（跟 EarTrumpet／Windows 11 音量面板差不多）。
+const PANEL_WIDTH: f32 = 360.0;
+/// 面板四周內距。
+const PAD: f32 = 12.0;
+/// 標題列高度。
+const HEADER_H: f32 = 36.0;
+/// 每一列（主音量／程式／螢幕）高度。
+const ROW_H: f32 = 48.0;
+/// 主音量與程式清單之間的分隔線（含上下留白）。
+const DIVIDER_H: f32 = 17.0;
+/// 清單是空的（或讀取中）時那行提示的高度。
+const EMPTY_H: f32 = 40.0;
+/// 列左邊的圖示按鈕寬度、右邊數字寬度、兩者與滑桿的間距。
+const ICON_W: f32 = 32.0;
+const VALUE_W: f32 = 36.0;
+const GAP: f32 = 12.0;
+/// 滑桿軌道在視窗座標中的左右邊距：拖曳時用滑鼠 x 換算比例。
+const TRACK_LEFT: f32 = PAD + ICON_W + GAP;
+const TRACK_RIGHT: f32 = PAD + VALUE_W + GAP;
+/// 面板跟工作列、螢幕邊緣的距離（Windows 11 的彈出視窗也是 12px）。
+const SCREEN_MARGIN: f32 = 12.0;
+/// 面板開著時多久重讀一次狀態（別的程式改了音量、有新程式開始發聲）。
+const REFRESH_INTERVAL: Duration = Duration::from_millis(1000);
+/// 面板因失去焦點收起後，這段時間內的同一個圖示點擊視為「收起」而不是「再打開」：
+/// 點匣圖示時面板會先失去焦點（滑鼠按下）才收到點擊（滑鼠放開）。
+const REOPEN_GUARD: Duration = Duration::from_millis(400);
+/// 滑鼠滾輪一格調多少（%），跟 EarTrumpet 一樣是 2。
+const WHEEL_STEP: f32 = 0.02;
+
+fn fraction_from_x(x: Pixels, window_width: Pixels) -> f32 {
+    let width = window_width - px(TRACK_LEFT + TRACK_RIGHT);
+    if width <= px(0.) {
+        return 0.0;
+    }
+    ((x - px(TRACK_LEFT)) / width).clamp(0.0, 1.0)
+}
+
+/// 滾輪事件換成方向：往上（遠離自己）＝ +1，往下＝ −1，沒有垂直移動＝ 0。
+fn wheel_direction(delta: &ScrollDelta) -> i32 {
+    let y = match delta {
+        ScrollDelta::Lines(p) => p.y,
+        ScrollDelta::Pixels(p) => f32::from(p.y),
+    };
+    if y > 0.0 {
+        1
+    } else if y < 0.0 {
+        -1
+    } else {
+        0
+    }
+}
+
+// ---------- 配色 ----------
+
+#[derive(Clone, Copy)]
+struct Palette {
+    panel: Rgba,
+    border: Rgba,
+    text: Rgba,
+    subtext: Rgba,
+    track: Rgba,
+    accent: Rgba,
+    thumb: Rgba,
+    disabled: Rgba,
+    hover: Rgba,
+}
+
+impl Palette {
+    /// 跟著系統（工作列）淺色／深色模式走，跟 Windows 內建彈出視窗一致。
+    fn current() -> Self {
+        if theme::system_uses_light_theme() {
+            Self {
+                panel: rgba(0xf3f3f3eb),
+                border: rgba(0x0000001f),
+                text: rgb(0x1b1b1b),
+                subtext: rgb(0x5d5d5d),
+                track: rgba(0x00000066),
+                accent: rgb(0x005fb8),
+                thumb: rgb(0xffffff),
+                disabled: rgba(0x00000040),
+                hover: rgba(0x0000000f),
+            }
+        } else {
+            Self {
+                panel: rgba(0x202020eb),
+                border: rgba(0xffffff1a),
+                text: rgb(0xffffff),
+                subtext: rgb(0xc5c5c5),
+                track: rgba(0xffffff66),
+                accent: rgb(0x4cc2ff),
+                thumb: rgb(0x454545),
+                disabled: rgba(0xffffff40),
+                hover: rgba(0xffffff14),
+            }
+        }
+    }
+}
+
+// ---------- 圖示字形 ----------
+
+/// Windows 內建的圖示字型（Win10／Win11 都有），EarTrumpet 也是用它。
+const ICON_FONT: &str = "Segoe MDL2 Assets";
+
+#[derive(Clone, Copy)]
+enum Icon {
+    Volume(f32),
+    Mute,
+    Brightness,
+    Settings,
+}
+
+impl Icon {
+    /// Windows 用 Segoe MDL2 Assets 的字碼；其他平台（開發預覽）用一般字元代替。
+    fn text(self) -> &'static str {
+        if cfg!(windows) {
+            match self {
+                Icon::Volume(level) => match crate::icons::Glyph::wave_count(level) {
+                    0 => "\u{E992}",
+                    1 => "\u{E993}",
+                    2 => "\u{E994}",
+                    _ => "\u{E995}",
+                },
+                Icon::Mute => "\u{E74F}",
+                Icon::Brightness => "\u{E706}",
+                Icon::Settings => "\u{E713}",
+            }
+        } else {
+            match self {
+                Icon::Volume(_) => "♪",
+                Icon::Mute => "×",
+                Icon::Brightness => "☀",
+                Icon::Settings => "⚙",
+            }
+        }
+    }
+
+    fn render(self, color: Rgba) -> Div {
+        let glyph = div().text_color(color).child(self.text());
+        if cfg!(windows) {
+            glyph.font_family(ICON_FONT)
+        } else {
+            glyph
+        }
+    }
+}
+
+/// 程式圖示的底色（依程式名稱雜湊挑一個，同一個程式每次都同色）。
+fn badge_color(name: &str) -> Rgba {
+    const COLORS: [u32; 8] = [
+        0x0078d4, 0x8764b8, 0x038387, 0xca5010, 0x498205, 0xc239b3, 0x4f6bed, 0xb146c2,
+    ];
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    name.to_lowercase().hash(&mut hasher);
+    rgb(COLORS[(hasher.finish() % COLORS.len() as u64) as usize])
+}
+
+/// 程式名稱的第一個字（大寫），當成圖示上的字。
+fn initial(name: &str) -> String {
+    name.trim()
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_else(|| "?".to_string())
+}
+
+// ---------- 共用元件 ----------
+
+/// Windows 11 風格的滑桿：4px 軌道、填滿部分是強調色，右端一顆圓形把手。
+/// `on_down` 是滑鼠按下時的處理（開始拖曳），`on_wheel` 是滾輪。
+fn slider(
+    id: String,
+    fraction: f32,
+    enabled: bool,
+    palette: Palette,
+    on_down: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    on_wheel: impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let fraction = fraction.clamp(0.0, 1.0);
+    let fill = if enabled {
+        palette.accent
+    } else {
+        palette.disabled
+    };
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .h(px(24.))
+        .w_full()
+        .on_mouse_down(MouseButton::Left, on_down)
+        .on_scroll(on_wheel)
+        .child(
+            div()
+                .h(px(4.))
+                .w_full()
+                .rounded_full()
+                .bg(palette.track)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .justify_end()
+                        .items_center()
+                        .h_full()
+                        .w(relative(fraction))
+                        .rounded_full()
+                        .bg(fill)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flex_none()
+                                .size(px(18.))
+                                .mr(px(-9.))
+                                .rounded_full()
+                                .bg(palette.thumb)
+                                .child(div().size(px(10.)).rounded_full().bg(fill)),
+                        ),
+                ),
+        )
+}
+
+/// 一列：左邊圖示按鈕、中間名稱＋滑桿、右邊數字。
+fn row(
+    icon: Stateful<Div>,
+    name: String,
+    control: Stateful<Div>,
+    value: Div,
+    palette: Palette,
+) -> Div {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(GAP))
+        .h(px(ROW_H))
+        .w_full()
+        .child(icon)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .h(px(18.))
+                        .text_xs()
+                        .text_color(palette.subtext)
+                        .truncate()
+                        .child(name),
+                )
+                .child(control),
+        )
+        .child(
+            value
+                .flex_none()
+                .w(px(VALUE_W))
+                .flex()
+                .justify_end()
+                .text_sm(),
+        )
+}
+
+/// 列左邊 32×32 的圖示位置（只顯示，不能點）。
+fn icon_slot(id: String, content: Div) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(ICON_W))
+        .rounded_md()
+        .child(content)
+}
+
+/// 可以點的圖示按鈕（例如切換靜音、開設定），滑鼠移上去會反白。
+fn icon_button(id: String, content: Div, palette: Palette) -> Stateful<Div> {
+    icon_slot(id, content)
+        .cursor_pointer()
+        .hover(move |style| style.bg(palette.hover))
+}
+
+fn header(title: &str, settings_button: Stateful<Div>, palette: Palette) -> Div {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .h(px(HEADER_H))
+        .child(
+            div()
+                .flex_1()
+                .text_sm()
+                .text_color(palette.text)
+                .child(title.to_string()),
+        )
+        .child(settings_button)
+}
+
+fn panel(palette: Palette) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .size_full()
+        .px(px(PAD))
+        .pb(px(PAD))
+        .pt(px(PAD / 2.0))
+        .bg(palette.panel)
+        .border_1()
+        .border_color(palette.border)
+        .text_color(palette.text)
+}
+
+/// 寫入設定並通知主視窗重讀；寫入失敗時把錯誤丟到主視窗狀態列。
+fn persist(cmd_tx: &Option<mpsc::Sender<TrayCommand>>, update: impl FnOnce(&mut Settings)) {
+    let mut settings = settings::load();
+    update(&mut settings);
+    let message = match settings::save(&settings) {
+        Ok(()) => TrayCommand::SettingsChanged,
+        Err(e) => TrayCommand::Status(format!("儲存設定失敗：{e}")),
+    };
+    if let Some(tx) = cmd_tx {
+        let _ = tx.send(message);
+    }
+}
+
+// ---------- 面板管理（開／關／切換） ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlyoutKind {
+    Volume,
+    Display,
+}
+
+enum OpenFlyout {
+    Volume(WindowHandle<VolumeFlyout>),
+    Display(WindowHandle<DisplayFlyout>),
+}
+
+impl OpenFlyout {
+    fn kind(&self) -> FlyoutKind {
+        match self {
+            OpenFlyout::Volume(_) => FlyoutKind::Volume,
+            OpenFlyout::Display(_) => FlyoutKind::Display,
+        }
+    }
+
+    fn window_id(&self) -> gpui::WindowId {
+        match self {
+            OpenFlyout::Volume(h) => h.window_id(),
+            OpenFlyout::Display(h) => h.window_id(),
+        }
+    }
+
+    /// 視窗是否還在（已被系統或自己關掉時 update 會失敗）。
+    fn is_alive(&self, cx: &mut App) -> bool {
+        match self {
+            OpenFlyout::Volume(h) => h.update(cx, |_, _, _| ()).is_ok(),
+            OpenFlyout::Display(h) => h.update(cx, |_, _, _| ()).is_ok(),
+        }
+    }
+
+    fn close(&self, cx: &mut App) {
+        match self {
+            OpenFlyout::Volume(h) => {
+                let _ = h.update(cx, |_, window, _| window.remove_window());
+            }
+            OpenFlyout::Display(h) => {
+                let _ = h.update(cx, |_, window, _| window.remove_window());
+            }
+        }
+    }
+
+    fn refresh(&self, cx: &mut App) {
+        match self {
+            OpenFlyout::Volume(h) => {
+                let _ = h.update(cx, |view, window, cx| view.refresh(window, cx));
+            }
+            OpenFlyout::Display(h) => {
+                let _ = h.update(cx, |view, window, cx| view.reload(window, cx));
+            }
+        }
+    }
+}
+
+/// 目前開著的面板，以及上次因失去焦點收起的時間（見 `REOPEN_GUARD`）。
+#[derive(Default)]
+pub struct Flyouts {
+    open: Option<OpenFlyout>,
+    /// 正在開窗（`open_window` 是非同步的）。
+    opening: bool,
+    last_dismissed: Option<(FlyoutKind, Instant)>,
+}
+
+pub type SharedFlyouts = Rc<RefCell<Flyouts>>;
+
+pub fn new_shared() -> SharedFlyouts {
+    Rc::new(RefCell::new(Flyouts::default()))
+}
+
+/// 匣圖示左鍵點擊：開著同一個就收起，開著另一個就換過去，沒開就打開。
+/// `anchor` 是點擊位置（實體像素），用來決定面板出現在哪台螢幕。
+pub fn toggle(
+    cx: &mut App,
+    flyouts: &SharedFlyouts,
+    kind: FlyoutKind,
+    anchor: Option<(i32, i32)>,
+    cmd_tx: mpsc::Sender<TrayCommand>,
+) {
+    if flyouts.borrow().opening {
+        return;
+    }
+    let open = flyouts.borrow_mut().open.take();
+    if let Some(open) = open
+        && open.is_alive(cx)
+    {
+        open.close(cx);
+        if open.kind() == kind {
+            return;
+        }
+    }
+    {
+        let mut state = flyouts.borrow_mut();
+        if let Some((dismissed, at)) = state.last_dismissed.take()
+            && dismissed == kind
+            && at.elapsed() < REOPEN_GUARD
+        {
+            // 這次點擊就是讓面板失去焦點的那一下：收起就好，不要再打開。
+            return;
+        }
+    }
+    let task = match kind {
+        FlyoutKind::Volume => {
+            let task = open_window(cx, flyouts, move |window, cx, shared| {
+                VolumeFlyout::new(window, cx, shared, anchor, Some(cmd_tx))
+            });
+            cx.spawn(async move |_| task.await.map(OpenFlyout::Volume))
+        }
+        FlyoutKind::Display => {
+            let task = open_window(cx, flyouts, move |window, cx, shared| {
+                DisplayFlyout::new(window, cx, shared, anchor, Some(cmd_tx))
+            });
+            cx.spawn(async move |_| task.await.map(OpenFlyout::Display))
+        }
+    };
+    // GPUI 開窗是非同步的：開好之前再點圖示就略過，免得開出兩個。
+    flyouts.borrow_mut().opening = true;
+    let shared = flyouts.clone();
+    cx.spawn(async move |_| {
+        let opened = task.await;
+        let mut state = shared.borrow_mut();
+        state.opening = false;
+        state.open = opened;
+    })
+    .detach();
+}
+
+/// 收起目前的面板（例如要開主視窗時）。
+pub fn close(cx: &mut App, flyouts: &SharedFlyouts) {
+    let open = flyouts.borrow_mut().open.take();
+    if let Some(open) = open {
+        open.close(cx);
+    }
+}
+
+/// 系統狀態被別處改了（快捷鍵、匣選單、主視窗）：開著的面板重讀。
+pub fn refresh(cx: &mut App, flyouts: &SharedFlyouts) {
+    let state = flyouts.borrow();
+    if let Some(open) = &state.open {
+        // 先放掉 borrow 再更新：update 內不會碰 flyouts，但保險起見不要巢狀。
+        let handle = match open {
+            OpenFlyout::Volume(h) => OpenFlyout::Volume(*h),
+            OpenFlyout::Display(h) => OpenFlyout::Display(*h),
+        };
+        drop(state);
+        handle.refresh(cx);
+    }
+}
+
+fn open_window<V: Render + 'static>(
+    cx: &mut App,
+    flyouts: &SharedFlyouts,
+    build: impl FnOnce(&mut Window, &mut Context<V>, SharedFlyouts) -> V + 'static,
+) -> gpui::Task<Option<WindowHandle<V>>> {
+    // 先用預估的高度開窗（之後各面板會依內容再調一次），位置先放主螢幕工作區角落，
+    // Windows 上建好後立刻依匣圖示所在螢幕重新定位。
+    let initial = size(px(PANEL_WIDTH), px(HEADER_H + ROW_H + 2.0 * PAD));
+    let bounds = fallback_bounds(cx, initial);
+    let shared = flyouts.clone();
+    let task = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: None,
+            focus: true,
+            show: true,
+            kind: WindowKind::PopUp,
+            is_movable: false,
+            is_resizable: false,
+            is_minimizable: false,
+            window_background: WindowBackgroundAppearance::Blurred,
+            ..Default::default()
+        },
+        move |window, cx| cx.new(|cx| build(window, cx, shared)),
+    );
+    cx.spawn(async move |_| task.await.ok())
+}
+
+/// 非 Windows（或原生定位失敗）時的位置：主螢幕工作區靠工作列的那個角落。
+fn fallback_bounds(cx: &App, size: Size<Pixels>) -> Bounds<Pixels> {
+    let margin = px(SCREEN_MARGIN);
+    let Some(display) = cx.primary_display() else {
+        return Bounds::new(point(px(100.), px(100.)), size);
+    };
+    let full = display.bounds();
+    let work = display.visible_bounds();
+    let x = if work.origin.x > full.origin.x {
+        // 工作列在左邊。
+        work.origin.x + margin
+    } else {
+        work.origin.x + work.size.width - size.width - margin
+    };
+    let y = if work.origin.y > full.origin.y {
+        // 工作列在上面。
+        work.origin.y + margin
+    } else {
+        work.origin.y + work.size.height - size.height - margin
+    };
+    Bounds::new(point(x, y), size)
+}
+
+/// 面板內容能用的最大高度（工作區高度扣掉上下邊距）。
+fn max_panel_height(cx: &App) -> f32 {
+    cx.primary_display()
+        .map(|d| f32::from(d.visible_bounds().size.height) - 2.0 * SCREEN_MARGIN)
+        .unwrap_or(600.0)
+        .max(HEADER_H + ROW_H + 2.0 * PAD)
+}
+
+/// 把面板放到匣圖示所在螢幕、貼著工作列的角落，並設定高度。
+fn place(window: &mut Window, cx: &App, anchor: Option<(i32, i32)>, height: f32) {
+    let height = height.min(max_panel_height(cx));
+    #[cfg(windows)]
+    {
+        if native::place(window, anchor, PANEL_WIDTH, height) {
+            return;
+        }
+    }
+    let _ = anchor;
+    window.resize(size(px(PANEL_WIDTH), px(height)));
+}
+
+/// 面板失去焦點時收起；只在開著的就是自己時才清掉紀錄（避免切換時誤清新面板）。
+fn dismiss(flyouts: &SharedFlyouts, kind: FlyoutKind, window: &mut Window) {
+    let own_id = window.window_handle().window_id();
+    if let Ok(mut state) = flyouts.try_borrow_mut() {
+        if state.open.as_ref().map(OpenFlyout::window_id) == Some(own_id) {
+            state.open = None;
+        }
+        state.last_dismissed = Some((kind, Instant::now()));
+    }
+    window.remove_window();
+}
+
+/// 面板共用的生命週期設定：失去焦點收起、鍵盤焦點（Esc）、定時重讀。
+fn setup_common<V: 'static>(
+    window: &mut Window,
+    cx: &mut Context<V>,
+    flyouts: SharedFlyouts,
+    kind: FlyoutKind,
+    on_tick: fn(&mut V, &mut Window, &mut Context<V>),
+) -> (FocusHandle, Subscription) {
+    let focus = cx.focus_handle();
+    window.focus(&focus, cx);
+    let activation = cx.observe_window_activation(window, move |_, window, _| {
+        if !window.is_window_active() {
+            dismiss(&flyouts, kind, window);
+        }
+    });
+    cx.spawn_in(window, async move |this, cx| {
+        loop {
+            cx.background_executor().timer(REFRESH_INTERVAL).await;
+            if this.update_in(cx, on_tick).is_err() {
+                break;
+            }
+        }
+    })
+    .detach();
+    (focus, activation)
+}
+
+fn settings_button<V: 'static>(
+    id: &str,
+    palette: Palette,
+    cmd_tx: Option<mpsc::Sender<TrayCommand>>,
+    cx: &mut Context<V>,
+) -> Stateful<Div> {
+    icon_button(
+        id.to_string(),
+        Icon::Settings.render(palette.subtext).text_sm(),
+        palette,
+    )
+    .on_click(cx.listener(move |_, _, window, _| {
+        if let Some(tx) = &cmd_tx {
+            let _ = tx.send(TrayCommand::ShowWindow);
+        }
+        window.remove_window();
+    }))
+}
+
+// ---------- 音量面板（EarTrumpet 風格） ----------
+
+#[derive(Debug, Clone, PartialEq)]
+enum VolumeTarget {
+    Master,
+    /// 工作階段 id（不用 index：拖曳中清單可能重排）。
+    Session(String),
+}
+
+pub struct VolumeFlyout {
+    master: Option<MasterVolume>,
+    sessions: Vec<AudioSession>,
+    error: Option<String>,
+    drag: Option<VolumeTarget>,
+    /// 這次打開面板有沒有改過東西（收起時通知主視窗重讀）。
+    changed: bool,
+    palette: Palette,
+    anchor: Option<(i32, i32)>,
+    height: f32,
+    cmd_tx: Option<mpsc::Sender<TrayCommand>>,
+    focus: FocusHandle,
+    _activation: Subscription,
+}
+
+impl VolumeFlyout {
+    fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        flyouts: SharedFlyouts,
+        anchor: Option<(i32, i32)>,
+        cmd_tx: Option<mpsc::Sender<TrayCommand>>,
+    ) -> Self {
+        let (focus, activation) = setup_common(
+            window,
+            cx,
+            flyouts,
+            FlyoutKind::Volume,
+            |view, window, cx| {
+                if view.drag.is_none() {
+                    view.refresh(window, cx);
+                }
+            },
+        );
+        let mut view = Self {
+            master: None,
+            sessions: Vec::new(),
+            error: None,
+            drag: None,
+            changed: false,
+            palette: Palette::current(),
+            anchor,
+            height: 0.0,
+            cmd_tx,
+            focus,
+            _activation: activation,
+        };
+        view.load();
+        view.height = view.desired_height();
+        place(window, cx, anchor, view.height);
+        view
+    }
+
+    fn load(&mut self) {
+        let audio = audio::controller();
+        self.error = None;
+        match audio.master() {
+            Ok(master) => self.master = Some(master),
+            Err(e) => self.error = Some(e.to_string()),
+        }
+        match audio.sessions() {
+            Ok(sessions) => self.sessions = sessions,
+            Err(e) => self.error = Some(e.to_string()),
+        }
+    }
+
+    fn desired_height(&self) -> f32 {
+        let list = if self.sessions.is_empty() {
+            EMPTY_H
+        } else {
+            self.sessions.len() as f32 * ROW_H
+        };
+        PAD / 2.0 + HEADER_H + ROW_H + DIVIDER_H + list + PAD + 2.0
+    }
+
+    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load();
+        let height = self.desired_height();
+        if (height - self.height).abs() > 0.5 {
+            self.height = height;
+            place(window, cx, self.anchor, height);
+        }
+        cx.notify();
+    }
+
+    fn set_value(&mut self, target: &VolumeTarget, value: f32) {
+        let value = value.clamp(0.0, 1.0);
+        self.changed = true;
+        let result = match target {
+            VolumeTarget::Master => audio::controller().set_master_volume(value).map(|()| {
+                if let Some(master) = &mut self.master {
+                    master.volume = value;
+                }
+            }),
+            VolumeTarget::Session(id) => {
+                audio::controller().set_session_volume(id, value).map(|()| {
+                    if let Some(session) = self.sessions.iter_mut().find(|s| &s.id == id) {
+                        session.volume = value;
+                    }
+                })
+            }
+        };
+        if let Err(e) = result {
+            self.error = Some(e.to_string());
+        }
+    }
+
+    fn current_value(&self, target: &VolumeTarget) -> Option<f32> {
+        match target {
+            VolumeTarget::Master => self.master.as_ref().map(|m| m.volume),
+            VolumeTarget::Session(id) => {
+                self.sessions.iter().find(|s| &s.id == id).map(|s| s.volume)
+            }
+        }
+    }
+
+    /// 把目前值寫進設定（主音量／該程式的預設音量）。
+    fn persist_value(&self, target: &VolumeTarget) {
+        match target {
+            VolumeTarget::Master => {
+                if let Some(volume) = self.master.as_ref().map(|m| m.volume) {
+                    persist(&self.cmd_tx, |s| s.master_volume = Some(volume));
+                }
+            }
+            VolumeTarget::Session(id) => {
+                if let Some(session) = self.sessions.iter().find(|s| &s.id == id) {
+                    let (name, volume) = (session.process_name.clone(), session.volume);
+                    persist(&self.cmd_tx, |s| {
+                        s.session_volumes.insert(name, volume);
+                    });
+                }
+            }
+        }
+    }
+
+    fn wheel(&mut self, target: VolumeTarget, direction: i32) {
+        if direction == 0 {
+            return;
+        }
+        if let Some(current) = self.current_value(&target) {
+            self.set_value(&target, current + WHEEL_STEP * direction as f32);
+            self.persist_value(&target);
+        }
+    }
+
+    fn toggle_mute(&mut self, target: &VolumeTarget) {
+        let result = match target {
+            VolumeTarget::Master => match &self.master {
+                Some(master) => audio::controller().set_master_mute(!master.muted),
+                None => return,
+            },
+            VolumeTarget::Session(id) => {
+                let Some(session) = self.sessions.iter().find(|s| &s.id == id) else {
+                    return;
+                };
+                let (name, next) = (session.process_name.clone(), !session.muted);
+                let result = audio::controller().set_session_mute(id, next);
+                if result.is_ok() {
+                    // 跟主視窗一樣記住該程式的靜音狀態，新出現的工作階段會自動套用。
+                    persist(&self.cmd_tx, |s| {
+                        s.process_muted.insert(name, next);
+                    });
+                }
+                result
+            }
+        };
+        match result {
+            Ok(()) => self.load(),
+            Err(e) => self.error = Some(e.to_string()),
+        }
+        if let Some(tx) = &self.cmd_tx {
+            let _ = tx.send(TrayCommand::Refresh);
+        }
+    }
+
+    fn end_drag(&mut self) {
+        if let Some(target) = self.drag.take() {
+            self.persist_value(&target);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_row(
+        &self,
+        target: VolumeTarget,
+        key: String,
+        name: String,
+        badge: Div,
+        volume: f32,
+        muted: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let palette = self.palette;
+        let mute_target = target.clone();
+        let down_target = target.clone();
+        let wheel_target = target;
+        let icon = icon_button(format!("{key}-icon"), badge, palette).on_click(cx.listener(
+            move |this, _, _, cx| {
+                this.toggle_mute(&mute_target);
+                cx.notify();
+            },
+        ));
+        let control = slider(
+            format!("{key}-slider"),
+            volume,
+            !muted,
+            palette,
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                let fraction = fraction_from_x(event.position.x, window.bounds().size.width);
+                this.set_value(&down_target, fraction);
+                this.drag = Some(down_target.clone());
+                cx.notify();
+            }),
+            cx.listener(move |this, event: &ScrollEvent, _, cx| {
+                this.wheel(wheel_target.clone(), wheel_direction(&event.delta));
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        );
+        let value = div()
+            .text_color(if muted { palette.subtext } else { palette.text })
+            .child(format!("{}", (volume * 100.0).round() as u32));
+        row(icon, name, control, value, palette)
+    }
+}
+
+impl Drop for VolumeFlyout {
+    fn drop(&mut self) {
+        // 面板收起：有改過音量就讓主視窗（若開著）重讀一次，畫面才不會停在舊值。
+        if self.changed
+            && let Some(tx) = &self.cmd_tx
+        {
+            let _ = tx.send(TrayCommand::Refresh);
+        }
+    }
+}
+
+impl Render for VolumeFlyout {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = self.palette;
+        let mut root = panel(palette)
+            .id("volume-flyout")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, _| {
+                if event.keystroke.key == "escape" {
+                    window.remove_window();
+                }
+            }))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if let Some(target) = this.drag.clone() {
+                    let fraction = fraction_from_x(event.position.x, window.bounds().size.width);
+                    this.set_value(&target, fraction);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.end_drag();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.end_drag();
+                    cx.notify();
+                }),
+            )
+            .child(header(
+                "音量",
+                settings_button("volume-settings", palette, self.cmd_tx.clone(), cx),
+                palette,
+            ));
+
+        if let Some(master) = self.master.clone() {
+            let icon = if master.muted {
+                Icon::Mute
+            } else {
+                Icon::Volume(master.volume)
+            };
+            root = root.child(self.render_row(
+                VolumeTarget::Master,
+                "master".to_string(),
+                master.device_name.clone(),
+                icon.render(palette.text).text_lg(),
+                master.volume,
+                master.muted,
+                cx,
+            ));
+        }
+        root = root.child(
+            div()
+                .flex_none()
+                .h(px(DIVIDER_H))
+                .flex()
+                .items_center()
+                .child(div().h(px(1.)).w_full().bg(palette.border)),
+        );
+
+        let mut list = div()
+            .id("sessions")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .overflow_y_scroll();
+        if self.sessions.is_empty() {
+            let message = self
+                .error
+                .clone()
+                .unwrap_or_else(|| "目前沒有程式在播放聲音".to_string());
+            list = list.child(
+                div()
+                    .h(px(EMPTY_H))
+                    .flex()
+                    .items_center()
+                    .text_sm()
+                    .text_color(palette.subtext)
+                    .child(message),
+            );
+        }
+        for session in self.sessions.clone() {
+            let name = if session.is_system_sounds {
+                "系統音效".to_string()
+            } else {
+                session.name.clone()
+            };
+            let badge = if session.is_system_sounds {
+                Icon::Volume(1.0)
+                    .render(if session.muted {
+                        palette.subtext
+                    } else {
+                        palette.text
+                    })
+                    .text_base()
+            } else {
+                let color = if session.muted {
+                    palette.disabled
+                } else {
+                    badge_color(&session.process_name)
+                };
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(24.))
+                    .rounded_md()
+                    .bg(color)
+                    .text_xs()
+                    .text_color(rgb(0xffffff))
+                    .child(initial(&session.name))
+            };
+            let badge = if session.muted && !session.is_system_sounds {
+                // 靜音時在字母旁疊一個靜音符號，跟 EarTrumpet 一樣一眼看得出來。
+                div().relative().child(badge).child(
+                    div()
+                        .absolute()
+                        .right(px(-6.))
+                        .bottom(px(-6.))
+                        .child(Icon::Mute.render(palette.text).text_xs()),
+                )
+            } else {
+                badge
+            };
+            list = list.child(self.render_row(
+                VolumeTarget::Session(session.id.clone()),
+                format!("session-{}", session.id),
+                name,
+                badge,
+                session.volume,
+                session.muted,
+                cx,
+            ));
+        }
+        root.child(list)
+    }
+}
+
+// ---------- 亮度面板（Twinkle Tray 風格） ----------
+
+/// 上次讀到的螢幕清單：DDC/CI 讀取慢（每台數十～上百毫秒），
+/// 面板打開時先顯示快取，背景重讀完再更新。
+fn monitor_cache() -> &'static Mutex<Vec<Monitor>> {
+    static CACHE: OnceLock<Mutex<Vec<Monitor>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// 背景寫亮度：拖曳時每次滑鼠移動都會送值，這裡只套用每台螢幕最新的值，
+/// DDC/CI 寫入慢也不會卡住畫面。
+fn brightness_writer() -> &'static Mutex<mpsc::Sender<(String, u32)>> {
+    static WRITER: OnceLock<Mutex<mpsc::Sender<(String, u32)>>> = OnceLock::new();
+    WRITER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<(String, u32)>();
+        std::thread::spawn(move || {
+            #[cfg(windows)]
+            unsafe {
+                // WMI（內建螢幕）要 COM；這條執行緒自己初始化成 MTA。
+                let _ = windows::Win32::System::Com::CoInitializeEx(
+                    None,
+                    windows::Win32::System::Com::COINIT_MULTITHREADED,
+                );
+            }
+            while let Ok(first) = rx.recv() {
+                let mut pending: HashMap<String, u32> = HashMap::new();
+                pending.insert(first.0, first.1);
+                while let Ok((id, value)) = rx.try_recv() {
+                    pending.insert(id, value);
+                }
+                let controller = display::controller();
+                for (id, value) in pending {
+                    let _ = controller.set_brightness(&id, value);
+                }
+            }
+        });
+        Mutex::new(tx)
+    })
+}
+
+pub struct DisplayFlyout {
+    monitors: Vec<Monitor>,
+    loading: bool,
+    error: Option<String>,
+    drag: Option<String>,
+    /// 這次打開面板有沒有改過亮度（收起時通知主視窗重讀）。
+    changed: bool,
+    settings: Settings,
+    palette: Palette,
+    anchor: Option<(i32, i32)>,
+    height: f32,
+    cmd_tx: Option<mpsc::Sender<TrayCommand>>,
+    focus: FocusHandle,
+    _activation: Subscription,
+}
+
+impl DisplayFlyout {
+    fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        flyouts: SharedFlyouts,
+        anchor: Option<(i32, i32)>,
+        cmd_tx: Option<mpsc::Sender<TrayCommand>>,
+    ) -> Self {
+        // 亮度不會被別的程式頻繁改動，不用每秒重讀（DDC/CI 也慢）。
+        let (focus, activation) =
+            setup_common(window, cx, flyouts, FlyoutKind::Display, |_, _, _| {});
+        let monitors = monitor_cache()
+            .lock()
+            .map(|m| m.clone())
+            .unwrap_or_default();
+        let mut view = Self {
+            loading: monitors.is_empty(),
+            monitors,
+            error: None,
+            drag: None,
+            changed: false,
+            settings: settings::load(),
+            palette: Palette::current(),
+            anchor,
+            height: 0.0,
+            cmd_tx,
+            focus,
+            _activation: activation,
+        };
+        view.height = view.desired_height();
+        place(window, cx, anchor, view.height);
+        view.reload(window, cx);
+        view
+    }
+
+    fn desired_height(&self) -> f32 {
+        let list = if self.monitors.is_empty() {
+            EMPTY_H
+        } else {
+            self.monitors.len() as f32 * ROW_H
+        };
+        PAD / 2.0 + HEADER_H + list + PAD + 2.0
+    }
+
+    /// 背景重讀螢幕清單與亮度，讀完更新畫面與快取。
+    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let task = cx
+            .background_executor()
+            .spawn(async move { display::controller().monitors() });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.loading = false;
+                match result {
+                    Ok(monitors) => {
+                        if let Ok(mut cache) = monitor_cache().lock() {
+                            *cache = monitors.clone();
+                        }
+                        // 拖曳中不要蓋掉正在調的值。
+                        if view.drag.is_none() {
+                            view.monitors = monitors;
+                        }
+                        view.error = None;
+                    }
+                    Err(e) => view.error = Some(e.to_string()),
+                }
+                let height = view.desired_height();
+                if (height - view.height).abs() > 0.5 {
+                    view.height = height;
+                    place(window, cx, view.anchor, height);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn set_percent(&mut self, id: &str, percent: u32) {
+        let percent = settings::clamp_monitor(&self.settings, id, percent);
+        if let Some(monitor) = self.monitors.iter_mut().find(|m| m.id == id) {
+            if !monitor.adjustable() {
+                return;
+            }
+            monitor.brightness = percent * monitor.max_brightness / 100;
+        }
+        self.changed = true;
+        if let Ok(tx) = brightness_writer().lock() {
+            let _ = tx.send((id.to_string(), percent));
+        }
+        if let Ok(mut cache) = monitor_cache().lock()
+            && let Some(cached) = cache.iter_mut().find(|m| m.id == id)
+        {
+            cached.brightness = percent * cached.max_brightness / 100;
+        }
+    }
+
+    fn persist_value(&mut self, id: &str) {
+        let Some(percent) = self
+            .monitors
+            .iter()
+            .find(|m| m.id == id)
+            .map(Monitor::brightness_percent)
+        else {
+            return;
+        };
+        let id = id.to_string();
+        persist(&self.cmd_tx, |s| {
+            s.monitor_brightness.insert(id, percent);
+        });
+        self.settings = settings::load();
+    }
+
+    fn wheel(&mut self, id: &str, direction: i32) {
+        if direction == 0 {
+            return;
+        }
+        let Some(current) = self
+            .monitors
+            .iter()
+            .find(|m| m.id == id)
+            .map(Monitor::brightness_percent)
+        else {
+            return;
+        };
+        let step = (WHEEL_STEP * 100.0) as i32;
+        let next = (current as i32 + step * direction).clamp(0, 100) as u32;
+        self.set_percent(id, next);
+        self.persist_value(id);
+    }
+
+    fn end_drag(&mut self) {
+        if let Some(id) = self.drag.take() {
+            self.persist_value(&id);
+        }
+    }
+}
+
+impl Drop for DisplayFlyout {
+    fn drop(&mut self) {
+        if self.changed
+            && let Some(tx) = &self.cmd_tx
+        {
+            let _ = tx.send(TrayCommand::Refresh);
+        }
+    }
+}
+
+impl Render for DisplayFlyout {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = self.palette;
+        let root = panel(palette)
+            .id("display-flyout")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, _| {
+                if event.keystroke.key == "escape" {
+                    window.remove_window();
+                }
+            }))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if let Some(id) = this.drag.clone() {
+                    let fraction = fraction_from_x(event.position.x, window.bounds().size.width);
+                    this.set_percent(&id, (fraction * 100.0).round() as u32);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.end_drag();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.end_drag();
+                    cx.notify();
+                }),
+            )
+            .child(header(
+                "亮度",
+                settings_button("display-settings", palette, self.cmd_tx.clone(), cx),
+                palette,
+            ));
+
+        let mut list = div()
+            .id("monitors")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .overflow_y_scroll();
+        if self.monitors.is_empty() {
+            let message = if self.loading {
+                "正在讀取螢幕…".to_string()
+            } else {
+                self.error
+                    .clone()
+                    .unwrap_or_else(|| "找不到螢幕".to_string())
+            };
+            list = list.child(
+                div()
+                    .h(px(EMPTY_H))
+                    .flex()
+                    .items_center()
+                    .text_sm()
+                    .text_color(palette.subtext)
+                    .child(message),
+            );
+        }
+        for monitor in self.monitors.clone() {
+            let adjustable = monitor.adjustable();
+            let percent = monitor.brightness_percent();
+            let key = format!("monitor-{}", monitor.id);
+            let icon = icon_slot(
+                format!("{key}-icon"),
+                Icon::Brightness.render(palette.text).text_lg(),
+            );
+            let down_id = monitor.id.clone();
+            let wheel_id = monitor.id.clone();
+            let control = if adjustable {
+                slider(
+                    format!("{key}-slider"),
+                    percent as f32 / 100.0,
+                    true,
+                    palette,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        let fraction =
+                            fraction_from_x(event.position.x, window.bounds().size.width);
+                        this.set_percent(&down_id, (fraction * 100.0).round() as u32);
+                        this.drag = Some(down_id.clone());
+                        cx.notify();
+                    }),
+                    cx.listener(move |this, event: &ScrollEvent, _, cx| {
+                        this.wheel(&wheel_id, wheel_direction(&event.delta));
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+            } else {
+                div()
+                    .id(format!("{key}-unsupported"))
+                    .h(px(24.))
+                    .flex()
+                    .items_center()
+                    .text_xs()
+                    .text_color(palette.subtext)
+                    .child("這台螢幕不支援調整亮度（DDC/CI、WMI 都不行）".to_string())
+            };
+            let value = div().text_color(palette.text).child(if adjustable {
+                format!("{percent}")
+            } else {
+                "—".to_string()
+            });
+            list = list.child(row(icon, monitor.name.clone(), control, value, palette));
+        }
+        root.child(list)
+    }
+}
+
+// ---------- Windows 原生定位 ----------
+
+#[cfg(windows)]
+mod native {
+    use gpui::Window;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::{HWND, POINT};
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    };
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    };
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, HWND_TOPMOST, SWP_SHOWWINDOW,
+        SetForegroundWindow, SetWindowPos,
+    };
+
+    use super::SCREEN_MARGIN;
+
+    fn hwnd(window: &Window) -> Option<HWND> {
+        let handle = HasWindowHandle::window_handle(window).ok()?;
+        match handle.as_raw() {
+            RawWindowHandle::Win32(h) => Some(HWND(h.hwnd.get() as *mut std::ffi::c_void)),
+            _ => None,
+        }
+    }
+
+    /// 依點擊位置所在螢幕的工作區（扣掉工作列）把面板放到靠工作列的角落，
+    /// 設成最上層並拿到前景（才收得到「失去焦點」來自動收起）。
+    pub fn place(window: &Window, anchor: Option<(i32, i32)>, width: f32, height: f32) -> bool {
+        let Some(hwnd) = hwnd(window) else {
+            return false;
+        };
+        unsafe {
+            let point = match anchor {
+                Some((x, y)) => POINT { x, y },
+                None => {
+                    let mut p = POINT::default();
+                    let _ = GetCursorPos(&mut p);
+                    p
+                }
+            };
+            let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTOPRIMARY);
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+                return false;
+            }
+            let (mut dpi_x, mut dpi_y) = (96u32, 96u32);
+            if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y).is_err() {
+                dpi_x = 96;
+            }
+            let scale = dpi_x as f32 / 96.0;
+            let full = info.rcMonitor;
+            let work = info.rcWork;
+            let margin = (SCREEN_MARGIN * scale).round() as i32;
+            let w = (width * scale).round() as i32;
+            let max_h = (work.bottom - work.top) - 2 * margin;
+            let h = ((height * scale).round() as i32).min(max_h.max(1));
+            // 工作列在哪一邊：工作區比整個螢幕少掉的那一邊。自動隱藏時當成在下面。
+            let x = if work.left > full.left {
+                work.left + margin
+            } else {
+                work.right - w - margin
+            };
+            let y = if work.top > full.top {
+                work.top + margin
+            } else {
+                work.bottom - h - margin
+            };
+            if SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_SHOWWINDOW).is_err() {
+                return false;
+            }
+            // Win11 圓角（Win10 不支援，失敗就算了）。
+            let corner = DWMWCP_ROUND;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &corner as *const _ as *const std::ffi::c_void,
+                std::mem::size_of_val(&corner) as u32,
+            );
+            bring_to_front(hwnd);
+        }
+        true
+    }
+
+    /// 匣圖示點擊後前景在工作列（explorer）上；暫時把輸入佇列接到前景執行緒，
+    /// `SetForegroundWindow` 才一定成功，面板才會在點別處時失去焦點而收起。
+    unsafe fn bring_to_front(hwnd: HWND) {
+        unsafe {
+            let foreground = GetForegroundWindow();
+            if foreground == hwnd {
+                return;
+            }
+            let foreground_thread = GetWindowThreadProcessId(foreground, None);
+            let current_thread = GetCurrentThreadId();
+            if foreground_thread != 0 && foreground_thread != current_thread {
+                let _ = AttachThreadInput(current_thread, foreground_thread, true);
+                let _ = SetForegroundWindow(hwnd);
+                let _ = AttachThreadInput(current_thread, foreground_thread, false);
+            } else {
+                let _ = SetForegroundWindow(hwnd);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fraction_maps_track_edges() {
+        let width = px(PANEL_WIDTH);
+        assert_eq!(fraction_from_x(px(TRACK_LEFT), width), 0.0);
+        assert_eq!(fraction_from_x(px(PANEL_WIDTH - TRACK_RIGHT), width), 1.0);
+        assert_eq!(fraction_from_x(px(0.), width), 0.0);
+        assert_eq!(fraction_from_x(px(PANEL_WIDTH), width), 1.0);
+        let middle = (TRACK_LEFT + PANEL_WIDTH - TRACK_RIGHT) / 2.0;
+        assert!((fraction_from_x(px(middle), width) - 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn initials_and_badge_colors_are_stable() {
+        assert_eq!(initial("spotify.exe"), "S");
+        assert_eq!(initial("  (x) chrome"), "X");
+        assert_eq!(initial(""), "?");
+        assert_eq!(badge_color("Chrome.exe"), badge_color("chrome.exe"));
+    }
+
+    #[test]
+    fn wheel_direction_follows_sign() {
+        assert_eq!(wheel_direction(&ScrollDelta::Lines(point(0.0, 1.0))), 1);
+        assert_eq!(wheel_direction(&ScrollDelta::Lines(point(0.0, -3.0))), -1);
+        assert_eq!(wheel_direction(&ScrollDelta::Lines(point(2.0, 0.0))), 0);
+    }
+}

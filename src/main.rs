@@ -1,4 +1,4 @@
-//! WinRestSetting v0.9.0
+//! WinRestSetting v0.10.0
 //!
 //! 純 Rust 的 Windows 設定工具：
 //! - 音量：逐程式音量與主音量，參考 EarTrumpet（Windows Core Audio API）
@@ -25,11 +25,19 @@
 //! 提權操作走命令列模式：`--optimize-apply <id> <on|off>`、
 //! `--optimize-choice <id> <index>`、`--optimize-revert <id>`、
 //! `--optimize-revert-all`，執行完即結束，不開 UI。
+//! v0.10：介面改成 EarTrumpet 的樣子：只常駐系統匣，喇叭圖示點一下跳出音量面板、
+//! 太陽圖示點一下跳出亮度面板（`flyout.rs`）；主視窗改由匣選單「設定…」開啟。
+//! 正式版改成 Windows GUI 子系統，不再跳出黑色命令列視窗。
+
+// 正式版是 GUI 程式，不要多一個黑色命令列視窗；debug 版保留主控台方便看 log。
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod audio;
 mod battery;
 mod display;
 mod elevate;
+mod flyout;
+mod icons;
 mod normalize;
 mod notify;
 mod opt_customize;
@@ -38,22 +46,34 @@ mod optimize;
 mod schedule;
 mod settings;
 mod startup;
+mod theme;
 mod tools;
 mod tray;
 mod ui;
 mod usbpower;
 
-use std::sync::{Arc, Mutex, mpsc};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::mpsc;
 use std::time::Duration;
 
 use gpui::{
-    App, Bounds, Entity, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px,
-    size,
+    App, AsyncApp, Bounds, Entity, QuitMode, TitlebarOptions, WindowBounds, WindowId,
+    WindowOptions, prelude::*, px, size,
 };
 use gpui_platform::application;
 use tray::{TrayCommand, TrayRequest};
 
-type SharedEntity = Arc<Mutex<Option<Entity<ui::WinRestApp>>>>;
+/// 主視窗狀態；只在 GPUI 主執行緒使用。
+#[derive(Default)]
+struct MainState {
+    /// 開著的主視窗（id＋root view entity），關閉後為 None。
+    window: Option<(WindowId, Entity<ui::WinRestApp>)>,
+    /// 正在開窗（`open_window` 是非同步的）。
+    opening: bool,
+}
+
+type MainWindow = Rc<RefCell<MainState>>;
 
 fn run_optimize_cli(args: &[String]) -> i32 {
     let result = match args[0].as_str() {
@@ -109,15 +129,30 @@ fn run_optimize_cli(args: &[String]) -> i32 {
     }
 }
 
-fn open_main_window(
+/// 主視窗：設定、最佳化、裝置電量、工具等（音量／亮度日常調整走匣圖示的面板）。
+/// 已存在就顯示並移到前景，不存在就重新開啟。
+fn show_main_window(
     cx: &mut App,
-    shared: &SharedEntity,
+    main: &MainWindow,
     tray_tx: mpsc::Sender<TrayRequest>,
     cmd_tx: mpsc::Sender<TrayCommand>,
 ) {
+    if tray::main_window_exists() {
+        tray::show_main_window();
+        return;
+    }
+    {
+        let mut state = main.borrow_mut();
+        if state.opening || state.window.is_some() {
+            // 正在開（GPUI 開窗是非同步的），或 Windows 以外的平台找不到 HWND：不要重複開。
+            return;
+        }
+        state.opening = true;
+    }
     let bounds = Bounds::centered(None, size(px(760.), px(600.)), cx);
-    let shared = shared.clone();
-    cx.open_window(
+    let main_for_build = main.clone();
+    let main_for_result = main.clone();
+    let task = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
@@ -127,15 +162,38 @@ fn open_main_window(
             }),
             ..Default::default()
         },
-        move |_, cx| {
+        move |window, cx| {
+            let window_id = window.window_handle().window_id();
             cx.new(|cx| {
                 let app = ui::WinRestApp::new(Some(tray_tx), Some(cmd_tx));
-                *shared.lock().unwrap() = Some(cx.entity());
+                main_for_build.borrow_mut().window = Some((window_id, cx.entity()));
                 app
             })
         },
-    )
-    .detach_and_log_err(cx);
+    );
+    cx.spawn(async move |_| {
+        let result = task.await;
+        main_for_result.borrow_mut().opening = false;
+        if let Err(e) = result {
+            eprintln!("開啟主視窗失敗：{e}");
+        }
+    })
+    .detach();
+}
+
+/// 主視窗的 entity（bridge 用來轉送重新整理／狀態訊息）；關閉後為 None。
+fn with_main(cx: &mut AsyncApp, main: &MainWindow, f: impl FnOnce(&mut ui::WinRestApp)) {
+    let entity = main
+        .borrow()
+        .window
+        .as_ref()
+        .map(|(_, entity)| entity.clone());
+    if let Some(entity) = entity {
+        cx.update_entity(&entity, |app, cx| {
+            f(app);
+            cx.notify();
+        });
+    }
 }
 
 fn main() {
@@ -146,6 +204,11 @@ fn main() {
     }
     // 提權 helper 模式：執行指定的工具後即結束，不開 UI（進度印在主控台）。
     if args.len() >= 3 && args[1] == "--tool" {
+        // GUI 子系統沒有主控台：工具要讓使用者看到進度，自己開一個。
+        #[cfg(windows)]
+        unsafe {
+            let _ = windows::Win32::System::Console::AllocConsole();
+        }
         let tool_args: Vec<&str> = args[3..].iter().map(String::as_str).collect();
         match tools::run_tool(&args[2], &tool_args) {
             Ok(message) => {
@@ -170,19 +233,37 @@ fn main() {
             let cmd_rx = tray_handle.commands;
             let cmd_tx = tray_handle.commands_tx;
             let req_tx = tray_handle.requests;
-            let shared: SharedEntity = Arc::new(Mutex::new(None));
+            let main: MainWindow = Rc::new(RefCell::new(MainState::default()));
+            let flyouts = flyout::new_shared();
 
-            // 視窗關閉時清除 entity 紀錄，bridge 才知道要重新開窗。
-            // Subscription 必須在程式生命週期內一直活著，刻意 forget。
-            let shared_for_close = shared.clone();
-            cx.on_window_closed(move |_, _| *shared_for_close.lock().unwrap() = None)
-                .detach();
+            // 主視窗關閉時清除紀錄，下次「設定…」才會重新開窗。
+            // （面板視窗關閉不影響主視窗紀錄。）
+            let main_for_close = main.clone();
+            cx.on_window_closed(move |_, closed_id| {
+                let mut state = main_for_close.borrow_mut();
+                if state
+                    .window
+                    .as_ref()
+                    .is_some_and(|(id, _)| *id == closed_id)
+                {
+                    state.window = None;
+                }
+            })
+            .detach();
 
-            open_main_window(cx, &shared, req_tx.clone(), cmd_tx.clone());
-            cx.activate(true);
+            if cfg!(windows) {
+                // 跟 EarTrumpet 一樣只常駐系統匣：啟動時不開視窗，
+                // 點喇叭／太陽圖示開面板，右鍵選單「設定…」開主視窗。
+                // 但音量／亮度要套用上次的設定（原本由主視窗啟動時做）。
+                ui::apply_saved_settings(cmd_tx.clone());
+            } else {
+                // 其他平台沒有系統匣（開發預覽）：直接開主視窗。
+                show_main_window(cx, &main, req_tx.clone(), cmd_tx.clone());
+                cx.activate(true);
+            }
 
-            // Bridge：把匣執行緒的命令轉進 GPUI。每 100ms 輪詢一次。
-            let shared_for_bridge = shared.clone();
+            // Bridge：把匣執行緒的命令轉進 GPUI。每 20ms 輪詢一次
+            // （點匣圖示到面板出現的延遲主要就是這個間隔，太長會覺得鈍）。
             cx.spawn(async move |cx| {
                 loop {
                     while let Ok(cmd) = cmd_rx.try_recv() {
@@ -192,71 +273,37 @@ fn main() {
                                 cx.update(|cx| cx.quit());
                                 return;
                             }
-                            TrayCommand::ToggleWindow => {
-                                if tray::main_window_visible() {
-                                    tray::hide_main_window();
-                                } else if tray::main_window_exists() {
-                                    tray::show_main_window();
-                                } else {
-                                    let shared = shared_for_bridge.clone();
-                                    let req_tx = req_tx.clone();
-                                    let cmd_tx = cmd_tx.clone();
-                                    cx.update(|cx| {
-                                        open_main_window(cx, &shared, req_tx, cmd_tx);
-                                    });
-                                }
+                            TrayCommand::ToggleFlyout { kind, anchor } => {
+                                let cmd_tx = cmd_tx.clone();
+                                cx.update(|cx| flyout::toggle(cx, &flyouts, kind, anchor, cmd_tx));
                             }
                             TrayCommand::ShowWindow => {
-                                if tray::main_window_exists() {
-                                    tray::show_main_window();
-                                } else {
-                                    let shared = shared_for_bridge.clone();
-                                    let req_tx = req_tx.clone();
-                                    let cmd_tx = cmd_tx.clone();
-                                    cx.update(|cx| {
-                                        open_main_window(cx, &shared, req_tx, cmd_tx);
-                                    });
-                                }
-                            }
-                            TrayCommand::HideWindow => {
-                                tray::hide_main_window();
+                                let (req_tx, cmd_tx) = (req_tx.clone(), cmd_tx.clone());
+                                cx.update(|cx| {
+                                    flyout::close(cx, &flyouts);
+                                    show_main_window(cx, &main, req_tx, cmd_tx);
+                                });
                             }
                             TrayCommand::Refresh => {
-                                if let Some(entity) = shared_for_bridge.lock().unwrap().clone() {
-                                    cx.update_entity(&entity, |app, cx| {
-                                        app.refresh();
-                                        cx.notify();
-                                    });
-                                }
+                                with_main(cx, &main, |app| app.refresh());
+                                cx.update(|cx| flyout::refresh(cx, &flyouts));
+                            }
+                            TrayCommand::SettingsChanged => {
+                                with_main(cx, &main, |app| app.reload_settings());
                             }
                             TrayCommand::StartupChanged(enabled) => {
-                                if let Some(entity) = shared_for_bridge.lock().unwrap().clone() {
-                                    cx.update_entity(&entity, |app, cx| {
-                                        app.set_startup_enabled(enabled);
-                                        cx.notify();
-                                    });
-                                }
+                                with_main(cx, &main, |app| app.set_startup_enabled(enabled));
                             }
                             TrayCommand::FeatureStates(states) => {
-                                if let Some(entity) = shared_for_bridge.lock().unwrap().clone() {
-                                    cx.update_entity(&entity, |app, cx| {
-                                        app.set_feature_states(states);
-                                        cx.notify();
-                                    });
-                                }
+                                with_main(cx, &main, |app| app.set_feature_states(states));
                             }
                             TrayCommand::Status(message) => {
-                                if let Some(entity) = shared_for_bridge.lock().unwrap().clone() {
-                                    cx.update_entity(&entity, |app, cx| {
-                                        app.set_status(message);
-                                        cx.notify();
-                                    });
-                                }
+                                with_main(cx, &main, |app| app.set_status(message));
                             }
                         }
                     }
                     cx.background_executor()
-                        .timer(Duration::from_millis(100))
+                        .timer(Duration::from_millis(20))
                         .await;
                 }
             })

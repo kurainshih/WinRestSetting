@@ -5,7 +5,8 @@
 - **音量**：逐程式音量與主音量，參考 [EarTrumpet](https://github.com/File-New-Project/EarTrumpet)，用 Windows Core Audio API（`IAudioSessionManager2` / `ISimpleAudioVolume` / `IAudioEndpointVolume`）整個以 Rust 重寫。
 - **螢幕**：逐螢幕亮度，參考 [Twinkle Tray](https://github.com/xanderfrangos/twinkle-tray)，外接螢幕用 DDC/CI（VCP `0x10`），筆電內建螢幕用 WMI（`WmiMonitorBrightness` / `WmiSetBrightness`），整個以 Rust 重寫。
 - **UI**：[GPUI 0.3](https://github.com/zed-industries/gpui)（Zed 的 UI 框架，2026-12-09 獨立發版，Windows 列為 first-class）。
-- **系統匣**：關閉主視窗後程式常駐系統匣，點匣圖示或右鍵選單操作；支援開機啟動（HKCU Run 登錄機碼）與全域快捷鍵（Ctrl+Alt+↑/↓ 音量、Ctrl+Alt+M 靜音、Ctrl+Alt+Shift+↑/↓ 亮度）。
+- **工作列彈出面板（EarTrumpet 風格）**：工作列右下角有兩個圖示。點一下喇叭跳出音量面板（主音量＋逐程式音量），點一下太陽跳出螢幕亮度面板（逐螢幕亮度）；面板貼著工作列出現，點外面或按 Esc 就收起，跟隨系統深淺色。
+- **系統匣**：程式常駐系統匣，右鍵選單操作；支援開機啟動（HKCU Run 登錄機碼）與全域快捷鍵（Ctrl+Alt+↑/↓ 音量、Ctrl+Alt+M 靜音、Ctrl+Alt+Shift+↑/↓ 亮度）。
 - **細部設定**：「設定」分頁可調逐程式預設音量／靜音／步進、逐螢幕亮度上下限／步進；支援音量正規化（依峰值自動微調）與亮度排程（依時間自動調暗，支援跨夜）。
 - **裝置電量**：「裝置電量」分頁顯示無線滑鼠／鍵盤／耳機／手把電量（藍牙裝置屬性、XInput、HID 標準電量 usage 三條通用路徑），背景每 60 秒檢查，低電量跳氣球通知；可調門檻、可隱藏裝置。參考 [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) 的功能構想，程式碼 clean-room 重寫（對方是 GPL-3.0，不翻譯其原始碼）。
 - **工具**：「工具」分頁的一鍵動作：建立系統還原點、DNS 切換（Cloudflare／Google／Quad9／AdGuard 等預設＋自動取得）、Windows 選用功能開關（.NET 3.5、Hyper-V、沙箱、WSL 等，DISM）、修復工具（DISM／SFC／網路重設／Windows Update 重設）、OneDrive 移除。需管理員的工具走 UAC 提權在主控台視窗執行，破壞性工具要按兩次確認。
@@ -24,7 +25,16 @@
 cargo run --release
 ```
 
-第一次啟動會開一個 760×600 的視窗，四個分頁：
+啟動後不會跳出大視窗，也不會有黑色主控台視窗；程式直接常駐在工作列右下角，有兩個圖示：
+
+| 圖示 | 左鍵 | 右鍵選單 |
+| --- | --- | --- |
+| 喇叭（隨音量／靜音變化） | 跳出音量面板：主音量＋每個正在發聲的程式 | 音量混音程式、音效設定、靜音、設定…、開機啟動、離開 |
+| 太陽 | 跳出螢幕亮度面板：每台螢幕一條 | 顯示器設定、亮度 +5%／−5%、設定…、開機啟動、離開 |
+
+面板裡拖曳滑桿或用滑鼠滾輪調整（每格 2%），點程式圖示切換靜音；點面板外面或按 Esc 收起。中鍵點喇叭直接切換靜音。圖示可能被 Windows 收在「^」裡，可以拖到工作列上固定顯示。
+
+右鍵選單的「設定…」會開完整的 760×600 設定視窗，四個分頁：
 
 | 分頁 | 功能 |
 | --- | --- |
@@ -35,14 +45,17 @@ cargo run --release
 
 設定會存在 `%APPDATA%\WinRestSetting\settings.json`，啟動時會自動套用上次的音量與亮度。
 
-關閉主視窗不會結束程式，程式會常駐在系統匣；點一下匣圖示可再顯示主視窗，右鍵選單有音量／亮度／靜音／開機啟動／離開。要完全結束請用匣選單「離開」。
+關閉設定視窗不會結束程式；要完全結束請用匣選單「離開」。
 
 ## 架構
 
 ```
 src/
-├── main.rs            # GPUI 進入點：開窗、掛 RootView
-├── ui.rs              # GPUI 介面：分頁、音量列、亮度列、狀態列
+├── main.rs            # GPUI 進入點：匣指令橋接、開關設定視窗與彈出面板
+├── flyout.rs          # 工作列彈出面板（音量／亮度，EarTrumpet 風格）
+├── icons.rs           # 匣圖示（喇叭隨音量變化、太陽），程式內繪製
+├── theme.rs           # 讀取系統深淺色（工作列顏色）
+├── ui.rs              # 設定視窗：分頁、音量列、亮度列、狀態列
 ├── audio.rs           # 音量 trait：AudioController（平台分派）
 ├── audio/
 │   ├── windows.rs     # Core Audio 實作
@@ -71,7 +84,14 @@ src/
 所以 `cargo check` 在 Linux 上也能跑，`cargo check --target x86_64-pc-windows-msvc`
 會檢查真正的 Windows 實作。
 
-## 已知限制（v0.9）
+## 已知限制（v0.10）
+
+- **面板位置依工作列所在邊**：工作列在下方時面板出現在右下角，在左／右／上方時貼著那一邊；多螢幕時出現在被點的圖示那台螢幕。
+- **程式圖示是字母徽章**：音量面板裡每個程式用名稱首字母＋顏色區分，還沒有讀取程式本身的 icon。
+- **音量面板只控制預設播放裝置**：還不能在面板裡切換或同時顯示多個播放裝置。
+- **兩個匣圖示的先後順序由 Windows 決定**，可以自己拖曳調整。
+
+## 已知限制（v0.9，仍適用）
 
 - **工具類是一鍵動作、沒有還原備份**：DNS 切換可改回自動取得；Windows 功能可再切換；網路重設與 Windows Update 重設不可逆（舊快取改名為 `.old` 保留）；OneDrive 移除後要用 winget 裝回。
 - **Windows 功能狀態靠 DISM 查詢**（背景載入，約數秒）；啟用／停用部分功能需重新開機。
@@ -102,10 +122,9 @@ src/
 
 ## 已知限制（v0.3，仍適用）
 
-- **系統匣圖示是程式內畫的簡易喇叭圖**，還沒有正式設計的 icon。
+- **系統匣圖示是程式內畫的**（喇叭、太陽），還沒有正式設計的 icon。
 - **全域快捷鍵可能衝突**：部分 Intel 內顯驅動佔用 Ctrl+Alt+方向鍵做螢幕旋轉，註冊失敗時狀態列會提示；自訂快捷鍵排入後續版本。
 - **視窗隱藏走 Win32 `ShowWindow`**，用視窗標題找 HWND；GPUI 0.3 尚未提供官方的視窗隱藏 API。
-- 沒有開機啟動以外的常駐設定（例如開機時不顯示主視窗），排入後續版本。
 
 ## 已知限制（v0.2，仍適用）
 
@@ -115,9 +134,10 @@ src/
 
 ## 路線圖
 
-- v0.9（本版）：工具分頁（系統還原點、DNS 切換、Windows 選用功能、修復工具、OneDrive 移除）
+- v0.10（本版）：EarTrumpet 風格工作列彈出面板（音量、亮度兩個圖示），開機不跳視窗、不顯示主控台
+- v0.9：工具分頁（系統還原點、DNS 切換、Windows 選用功能、修復工具、OneDrive 移除）
 - 之後：裝置電量廠商協定（Logitech／Razer／SteelSeries 等）、WinRT BLE 直讀
-- 之後：自訂全域快捷鍵、開機時不顯示主視窗、托盤音量快速調整
+- 之後：自訂全域快捷鍵、面板顯示程式真正的 icon、多播放裝置切換
 
 ## 開發
 

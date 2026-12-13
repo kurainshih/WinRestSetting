@@ -1871,7 +1871,7 @@ pub fn is_laptop() -> bool {
     use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
     use windows::Win32::System::Variant::{VARIANT, VT_I4, VariantClear};
     use windows::Win32::System::Wmi::{
-        IEnumWbemClassObject, IWbemContext, IWbemLocator, IWbemServices, WBEM_FLAG_FORWARD_ONLY,
+        IEnumWbemClassObject, IWbemContext, IWbemLocator, WBEM_FLAG_FORWARD_ONLY,
         WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE, WbemLocator,
     };
     use windows::core::{BSTR, PCWSTR};
@@ -1944,16 +1944,9 @@ pub fn is_laptop() -> bool {
         {
             return false;
         }
-        let is_mobile = unsafe {
-            let inner = &var.Anonymous.Anonymous;
-            let v = if inner.vt == VT_I4 {
-                inner.Anonymous.lVal == 2
-            } else {
-                false
-            };
-            let _ = VariantClear(&mut var);
-            v
-        };
+        let inner = &var.Anonymous.Anonymous;
+        let is_mobile = inner.vt == VT_I4 && inner.Anonymous.lVal == 2;
+        let _ = VariantClear(&mut var);
         is_mobile
     }
 }

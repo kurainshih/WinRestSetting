@@ -1,14 +1,22 @@
 //! 系統匣常駐與全域快捷鍵（Windows）。
 //!
-//! 架構：獨立的背景執行緒擁有系統匣圖示、選單與全域快捷鍵（`tray-icon` /
+//! v0.10 起跟 EarTrumpet 一樣常駐在工作列右下角的通知區域，有兩個圖示：
+//! - 喇叭：左鍵點一下開／關音量面板（`flyout::VolumeFlyout`），中鍵切換靜音；
+//!   圖示跟著音量變化（0～3 道聲波、靜音時畫 ×），游標停上去顯示目前音量。
+//! - 太陽：左鍵點一下開／關亮度面板（`flyout::DisplayFlyout`）。
+//! - 右鍵：各自的選單（Windows 音效／顯示設定、靜音、亮度、設定視窗、開機啟動、離開）。
+//!
+//! 圖示跟著系統淺色／深色模式畫成黑色或白色字形（`icons.rs`、`theme.rs`）。
+//!
+//! 架構：獨立的背景執行緒擁有兩個系統匣圖示、選單與全域快捷鍵（`tray-icon` /
 //! `global-hotkey`），用 channel 跟 GPUI 主執行緒溝通：
-//! - 匣執行緒 → 主執行緒（`TrayCommand`）：切換／顯示／隱藏視窗、離開、
-//!   重新整理畫面、開機啟動狀態改變、狀態列訊息。
+//! - 匣執行緒 → 主執行緒（`TrayCommand`）：開關面板、顯示設定視窗、離開、
+//!   重新整理畫面、設定檔已更新、開機啟動狀態改變、狀態列訊息。
 //! - 主執行緒 → 匣執行緒（`TrayRequest`）：設定開機啟動、同步選單勾選、關閉。
 //!
 //! 音量／亮度／靜音這類動作由匣執行緒直接呼叫控制器執行，不經過 GPUI，
-//! 執行完再發 `Refresh` 讓主視窗（若開著）重新讀取最新狀態。
-//! 視窗顯示／隱藏走 Win32 `ShowWindow`，用視窗標題找 HWND，
+//! 執行完再發 `Refresh` 讓主視窗與面板（若開著）重新讀取最新狀態。
+//! 主視窗顯示／隱藏走 Win32 `ShowWindow`，用視窗標題找 HWND，
 //! 不依賴 GPUI 0.3 尚未提供的視窗隱藏 API。
 //!
 //! 關閉主視窗不會結束程式（main.rs 把 GPUI 設為 `QuitMode::Explicit`），
@@ -23,12 +31,16 @@ use std::collections::HashSet;
 #[cfg(windows)]
 use std::time::Instant;
 
+use crate::flyout::FlyoutKind;
+
 #[cfg(windows)]
 use crate::audio;
 #[cfg(windows)]
 use crate::battery;
 #[cfg(windows)]
 use crate::display;
+#[cfg(windows)]
+use crate::icons::{Glyph, ICON_SIZE};
 #[cfg(windows)]
 use crate::normalize;
 #[cfg(windows)]
@@ -39,20 +51,28 @@ use crate::schedule;
 use crate::settings;
 #[cfg(windows)]
 use crate::startup;
+#[cfg(windows)]
+use crate::theme;
 
 /// 匣執行緒 → 主執行緒。
-/// 只在 Windows 匣執行緒建構，非 Windows 平台編譯時不會被用到。
+/// 大部分只在 Windows 匣執行緒建構，非 Windows 平台編譯時不會被用到。
 #[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub enum TrayCommand {
-    /// 切換主視窗顯示／隱藏（視窗已關閉時重新開啟）。
-    ToggleWindow,
+    /// 左鍵點了匣圖示：開／關對應的彈出面板。`anchor` 是點擊位置（實體像素），
+    /// 面板會出現在那台螢幕上。
+    ToggleFlyout {
+        kind: FlyoutKind,
+        anchor: Option<(i32, i32)>,
+    },
+    /// 顯示主視窗（設定／最佳化／工具…），視窗已關閉時重新開啟。
     ShowWindow,
-    HideWindow,
     /// 結束程式。
     Quit,
-    /// 匣執行緒改了系統狀態（快捷鍵／選單），主視窗重新讀取。
+    /// 匣執行緒改了系統狀態（快捷鍵／選單），主視窗與面板重新讀取。
     Refresh,
+    /// `settings.json` 被別處（面板、匣執行緒）改了，主視窗重讀設定。
+    SettingsChanged,
     /// 開機啟動狀態改變（由匣選單切換時），主視窗同步按鈕狀態。
     StartupChanged(bool),
     /// 顯示在狀態列的訊息。
@@ -120,10 +140,18 @@ pub fn show_main_window() {
     #[cfg(windows)]
     {
         use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::{SW_SHOW, SetForegroundWindow, ShowWindow};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            IsIconic, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
+        };
         if let Some(hwnd) = find_main_window() {
             unsafe {
-                let _ = ShowWindow(HWND(hwnd), SW_SHOW);
+                // 最小化的視窗要用 SW_RESTORE 才會還原，SW_SHOW 只會讓它留在工作列上。
+                let command = if IsIconic(HWND(hwnd)).as_bool() {
+                    SW_RESTORE
+                } else {
+                    SW_SHOW
+                };
+                let _ = ShowWindow(HWND(hwnd), command);
                 let _ = SetForegroundWindow(HWND(hwnd));
             }
         }
@@ -131,6 +159,7 @@ pub fn show_main_window() {
 }
 
 /// 把主視窗隱藏到系統匣（不關閉、不結束程式）。
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn hide_main_window() {
     #[cfg(windows)]
     {
@@ -141,22 +170,6 @@ pub fn hide_main_window() {
                 let _ = ShowWindow(HWND(hwnd), SW_HIDE);
             }
         }
-    }
-}
-
-/// 主視窗目前是否看得到（不存在也算看不到）。
-pub fn main_window_visible() -> bool {
-    #[cfg(windows)]
-    {
-        use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
-        find_main_window()
-            .map(|hwnd| unsafe { IsWindowVisible(HWND(hwnd)).as_bool() })
-            .unwrap_or(false)
-    }
-    #[cfg(not(windows))]
-    {
-        false
     }
 }
 
@@ -175,46 +188,61 @@ enum HotkeyAction {
     BrightnessDown,
 }
 
+/// 匣圖示 id：喇叭（音量）與太陽（亮度）。
 #[cfg(windows)]
-fn build_tray_icon() -> Option<tray_icon::Icon> {
-    // 32x32 喇叭圖示：藍色圓角方塊＋白色喇叭。
-    const SIZE: u32 = 32;
-    let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
-    let set = |rgba: &mut [u8], x: u32, y: u32, r: u8, g: u8, b: u8| {
-        let i = ((y * SIZE + x) * 4) as usize;
-        rgba[i] = r;
-        rgba[i + 1] = g;
-        rgba[i + 2] = b;
-        rgba[i + 3] = 255;
-    };
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            // 圓角半徑 7 的方塊。
-            let (cx, cy) = (x as i32, y as i32);
-            let in_corner = |ox: i32, oy: i32| {
-                let dx = cx - ox;
-                let dy = cy - oy;
-                dx * dx + dy * dy < 7 * 7
+const VOLUME_ICON_ID: &str = "volume";
+#[cfg(windows)]
+const DISPLAY_ICON_ID: &str = "display";
+
+#[cfg(windows)]
+fn make_icon(glyph: Glyph, light_taskbar: bool) -> Option<tray_icon::Icon> {
+    tray_icon::Icon::from_rgba(glyph.rgba(light_taskbar), ICON_SIZE, ICON_SIZE).ok()
+}
+
+/// 目前主音量對應的喇叭字形與提示文字。
+#[cfg(windows)]
+fn volume_state() -> (Glyph, String) {
+    match audio::controller().master() {
+        Ok(master) => {
+            let tooltip = if master.muted {
+                "音量：靜音".to_string()
+            } else {
+                format!("音量：{}%", (master.volume * 100.0).round() as u32)
             };
-            let inside = (cx >= 7 && cx < 25 && cy >= 0 && cy < 32)
-                || (cy >= 7 && cy < 25 && cx >= 0 && cx < 32)
-                || in_corner(7, 7)
-                || in_corner(24, 7)
-                || in_corner(7, 24)
-                || in_corner(24, 24);
-            if inside {
-                set(&mut rgba, x, y, 0x4f, 0x8c, 0xff);
-            }
-            // 喇叭：左邊小矩形＋向右張開的錐形＋一根音量條。
-            let speaker = (x >= 7 && x < 11 && y >= 13 && y < 19)
-                || (x >= 11 && x < 19 && (y as i32 - 16).abs() <= (x as i32 - 10))
-                || (x >= 21 && x < 24 && y >= 12 && y < 20);
-            if speaker {
-                set(&mut rgba, x, y, 0xff, 0xff, 0xff);
-            }
+            (
+                Glyph::Speaker {
+                    level: master.volume,
+                    muted: master.muted,
+                },
+                tooltip,
+            )
         }
+        Err(_) => (
+            Glyph::Speaker {
+                level: 0.0,
+                muted: true,
+            },
+            "音量：找不到輸出裝置".to_string(),
+        ),
     }
-    tray_icon::Icon::from_rgba(rgba, SIZE, SIZE).ok()
+}
+
+/// 用預設程式開 `ms-settings:` 之類的 URI（Windows 內建設定頁）。
+#[cfg(windows)]
+fn open_uri(uri: &str) {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR, w};
+    unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(uri),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+    }
 }
 
 #[cfg(windows)]
@@ -260,48 +288,103 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
     use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-    let menu = Menu::new();
-    let show_item = MenuItem::with_id("show", "顯示主視窗", true, None);
-    let hide_item = MenuItem::with_id("hide", "隱藏到系統匣", true, None);
-    let vol_up_item = MenuItem::with_id("vol-up", "音量 ＋5%", true, None);
-    let vol_down_item = MenuItem::with_id("vol-down", "音量 －5%", true, None);
-    let mute_item = MenuItem::with_id("mute", "靜音切換", true, None);
-    let bri_up_item = MenuItem::with_id("bri-up", "亮度 ＋5%", true, None);
-    let bri_down_item = MenuItem::with_id("bri-down", "亮度 －5%", true, None);
-    let startup_item =
-        CheckMenuItem::with_id("startup", "開機啟動", true, startup::is_enabled(), None);
-    let quit_item = MenuItem::with_id("quit", "離開", true, None);
-    let _ = menu.append_items(&[
-        &show_item,
-        &hide_item,
+    // 這條執行緒會呼叫音量（Core Audio）與 WMI 亮度，必須自己初始化 COM。
+    // 以前靠各模組的 `Once` 只初始化「第一個」呼叫的執行緒（通常是 UI 執行緒），
+    // 匣執行緒的快捷鍵／正規化可能拿到 CO_E_NOTINITIALIZED。
+    unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_MULTITHREADED,
+        );
+    }
+
+    // ---------- 右鍵選單 ----------
+    // 兩個圖示各一份選單；「開機啟動」兩邊都有，切換時兩個勾選一起同步。
+    let volume_menu = Menu::new();
+    let display_menu = Menu::new();
+    let startup_enabled = startup::is_enabled();
+    let startup_items = [
+        CheckMenuItem::with_id("startup-v", "開機啟動", true, startup_enabled, None),
+        CheckMenuItem::with_id("startup-d", "開機啟動", true, startup_enabled, None),
+    ];
+    let _ = volume_menu.append_items(&[
+        &MenuItem::with_id("sound-mixer", "音量混音器（Windows）", true, None),
+        &MenuItem::with_id("sound-settings", "音效設定（Windows）", true, None),
         &PredefinedMenuItem::separator(),
-        &vol_up_item,
-        &vol_down_item,
-        &mute_item,
+        &MenuItem::with_id("mute", "靜音切換", true, None),
         &PredefinedMenuItem::separator(),
-        &bri_up_item,
-        &bri_down_item,
+        &MenuItem::with_id("show-v", "設定…", true, None),
+        &startup_items[0],
         &PredefinedMenuItem::separator(),
-        &startup_item,
+        &MenuItem::with_id("quit-v", "離開", true, None),
+    ]);
+    let _ = display_menu.append_items(&[
+        &MenuItem::with_id("display-settings", "顯示器設定（Windows）", true, None),
         &PredefinedMenuItem::separator(),
-        &quit_item,
+        &MenuItem::with_id("bri-up", "亮度 ＋5%", true, None),
+        &MenuItem::with_id("bri-down", "亮度 －5%", true, None),
+        &PredefinedMenuItem::separator(),
+        &MenuItem::with_id("show-d", "設定…", true, None),
+        &startup_items[1],
+        &PredefinedMenuItem::separator(),
+        &MenuItem::with_id("quit-d", "離開", true, None),
     ]);
 
-    let mut builder = TrayIconBuilder::new()
-        .with_menu(Box::new(menu))
-        .with_tooltip("WinRestSetting");
-    if let Some(icon) = build_tray_icon() {
-        builder = builder.with_icon(icon);
+    // ---------- 兩個匣圖示 ----------
+    // 左鍵不開選單（tray-icon 預設左右鍵都開選單），左鍵留給彈出面板。
+    let mut light_taskbar = theme::system_uses_light_theme();
+    let (mut volume_glyph, mut volume_tooltip) = volume_state();
+    let mut volume_builder = TrayIconBuilder::new()
+        .with_id(VOLUME_ICON_ID)
+        .with_menu(Box::new(volume_menu))
+        .with_menu_on_left_click(false)
+        .with_tooltip(&volume_tooltip);
+    if let Some(icon) = make_icon(volume_glyph, light_taskbar) {
+        volume_builder = volume_builder.with_icon(icon);
     }
-    let _tray_icon = match builder.build() {
+    let volume_tray = match volume_builder.build() {
         Ok(tray) => tray,
         Err(e) => {
+            // 沒有匣圖示就沒有入口：改開主視窗，免得程式在背景跑卻看不到。
+            let _ = cmd_tx.send(TrayCommand::ShowWindow);
             let _ = cmd_tx.send(TrayCommand::Status(format!(
                 "建立系統匣圖示失敗：{e}，系統匣功能無法使用"
             )));
             return;
         }
     };
+    let mut display_builder = TrayIconBuilder::new()
+        .with_id(DISPLAY_ICON_ID)
+        .with_menu(Box::new(display_menu))
+        .with_menu_on_left_click(false)
+        .with_tooltip("螢幕亮度");
+    if let Some(icon) = make_icon(Glyph::Sun, light_taskbar) {
+        display_builder = display_builder.with_icon(icon);
+    }
+    let display_tray = match display_builder.build() {
+        Ok(tray) => Some(tray),
+        Err(e) => {
+            let _ = cmd_tx.send(TrayCommand::Status(format!(
+                "建立亮度匣圖示失敗：{e}，請從主視窗調整亮度"
+            )));
+            None
+        }
+    };
+
+    // 第一次執行：程式只住在系統匣、不開視窗，跳一次提示告訴使用者在哪裡。
+    {
+        let mut current = settings::load();
+        if !current.tray_hint_shown {
+            notify::show_balloon(
+                "WinRestSetting 在系統匣執行中",
+                "點喇叭圖示調整各程式音量、點太陽圖示調整螢幕亮度；右鍵選單可開啟設定。",
+            );
+            current.tray_hint_shown = true;
+            if settings::save(&current).is_ok() {
+                let _ = cmd_tx.send(TrayCommand::SettingsChanged);
+            }
+        }
+    }
 
     // 全域快捷鍵：Ctrl+Alt+↑/↓ 音量、Ctrl+Alt+M 靜音、
     // Ctrl+Alt+Shift+↑/↓ 亮度。
@@ -371,67 +454,87 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
     let mut next_battery_check = Instant::now();
     let mut loop_count: u32 = 0;
 
+    let set_startup_checks = |enabled: bool| {
+        for item in &startup_items {
+            item.set_checked(enabled);
+        }
+    };
+
     loop {
         while let Ok(event) = TrayIconEvent::receiver().try_recv() {
-            match event {
-                TrayIconEvent::Click {
-                    button,
-                    button_state,
-                    ..
-                } if button == MouseButton::Left && button_state == MouseButtonState::Up => {
-                    let _ = cmd_tx.send(TrayCommand::ToggleWindow);
+            if let TrayIconEvent::Click {
+                id,
+                position,
+                button,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let kind = if id == VOLUME_ICON_ID {
+                    FlyoutKind::Volume
+                } else if id == DISPLAY_ICON_ID {
+                    FlyoutKind::Display
+                } else {
+                    continue;
+                };
+                match button {
+                    MouseButton::Left => {
+                        let _ = cmd_tx.send(TrayCommand::ToggleFlyout {
+                            kind,
+                            anchor: Some((position.x.round() as i32, position.y.round() as i32)),
+                        });
+                    }
+                    // 中鍵點喇叭＝靜音切換（EarTrumpet 也是這樣）。
+                    MouseButton::Middle if kind == FlyoutKind::Volume => {
+                        apply_hotkey(HotkeyAction::Mute, &cmd_tx);
+                    }
+                    _ => {}
                 }
-                TrayIconEvent::DoubleClick { button, .. } if button == MouseButton::Left => {
+            }
+        }
+        while let Ok(event) = MenuEvent::receiver().try_recv() {
+            match event.id.0.as_str() {
+                "show-v" | "show-d" => {
                     let _ = cmd_tx.send(TrayCommand::ShowWindow);
+                }
+                "sound-mixer" => open_uri("ms-settings:apps-volume"),
+                "sound-settings" => open_uri("ms-settings:sound"),
+                "display-settings" => open_uri("ms-settings:display"),
+                "mute" => apply_hotkey(HotkeyAction::Mute, &cmd_tx),
+                "bri-up" => apply_hotkey(HotkeyAction::BrightnessUp, &cmd_tx),
+                "bri-down" => apply_hotkey(HotkeyAction::BrightnessDown, &cmd_tx),
+                "startup-v" | "startup-d" => {
+                    let enabled = !startup::is_enabled();
+                    match startup::set_enabled(enabled) {
+                        Ok(()) => {
+                            set_startup_checks(enabled);
+                            let _ = cmd_tx.send(TrayCommand::StartupChanged(enabled));
+                        }
+                        Err(e) => {
+                            let actual = startup::is_enabled();
+                            set_startup_checks(actual);
+                            let _ = cmd_tx.send(TrayCommand::Status(e));
+                            let _ = cmd_tx.send(TrayCommand::StartupChanged(actual));
+                        }
+                    }
+                }
+                "quit-v" | "quit-d" => {
+                    let _ = cmd_tx.send(TrayCommand::Quit);
                 }
                 _ => {}
             }
         }
-        while let Ok(event) = MenuEvent::receiver().try_recv() {
-            let id = event.id;
-            if id == "show" {
-                let _ = cmd_tx.send(TrayCommand::ShowWindow);
-            } else if id == "hide" {
-                let _ = cmd_tx.send(TrayCommand::HideWindow);
-            } else if id == "vol-up" {
-                apply_hotkey(HotkeyAction::VolumeUp, &cmd_tx);
-            } else if id == "vol-down" {
-                apply_hotkey(HotkeyAction::VolumeDown, &cmd_tx);
-            } else if id == "mute" {
-                apply_hotkey(HotkeyAction::Mute, &cmd_tx);
-            } else if id == "bri-up" {
-                apply_hotkey(HotkeyAction::BrightnessUp, &cmd_tx);
-            } else if id == "bri-down" {
-                apply_hotkey(HotkeyAction::BrightnessDown, &cmd_tx);
-            } else if id == "startup" {
-                let enabled = !startup::is_enabled();
-                match startup::set_enabled(enabled) {
-                    Ok(()) => {
-                        startup_item.set_checked(enabled);
-                        let _ = cmd_tx.send(TrayCommand::StartupChanged(enabled));
-                    }
-                    Err(e) => {
-                        let _ = cmd_tx.send(TrayCommand::Status(e));
-                        let _ = cmd_tx.send(TrayCommand::StartupChanged(startup::is_enabled()));
-                    }
-                }
-            } else if id == "quit" {
-                let _ = cmd_tx.send(TrayCommand::Quit);
-            }
-        }
         while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
-            if event.state() == HotKeyState::Pressed {
-                if let Some((_, action)) = hotkeys.iter().find(|(id, _)| *id == event.id()) {
-                    apply_hotkey(*action, &cmd_tx);
-                }
+            if event.state() == HotKeyState::Pressed
+                && let Some((_, action)) = hotkeys.iter().find(|(id, _)| *id == event.id())
+            {
+                apply_hotkey(*action, &cmd_tx);
             }
         }
         let mut shutdown = false;
         while let Ok(req) = req_rx.try_recv() {
             match req {
-                TrayRequest::SyncStartupCheckbox(enabled) => {
-                    startup_item.set_checked(enabled);
-                }
+                TrayRequest::SyncStartupCheckbox(enabled) => set_startup_checks(enabled),
                 TrayRequest::Shutdown => {
                     shutdown = true;
                     break;
@@ -442,10 +545,33 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
             break;
         }
         loop_count = loop_count.wrapping_add(1);
-        if loop_count % 50 == 0 && normalize::tick() {
+        // 每 0.5 秒：喇叭圖示跟著音量／靜音變化，游標提示顯示目前音量。
+        if loop_count.is_multiple_of(25) {
+            let theme_changed = if loop_count.is_multiple_of(100) {
+                let light = theme::system_uses_light_theme();
+                let changed = light != light_taskbar;
+                light_taskbar = light;
+                changed
+            } else {
+                false
+            };
+            let (glyph, tooltip) = volume_state();
+            if theme_changed || !glyph.same_look(&volume_glyph) {
+                let _ = volume_tray.set_icon(make_icon(glyph, light_taskbar));
+            }
+            volume_glyph = glyph;
+            if tooltip != volume_tooltip {
+                let _ = volume_tray.set_tooltip(Some(&tooltip));
+                volume_tooltip = tooltip;
+            }
+            if theme_changed && let Some(tray) = &display_tray {
+                let _ = tray.set_icon(make_icon(Glyph::Sun, light_taskbar));
+            }
+        }
+        if loop_count.is_multiple_of(50) && normalize::tick() {
             let _ = cmd_tx.send(TrayCommand::Refresh);
         }
-        if loop_count % 1500 == 0 && scheduler.tick() {
+        if loop_count.is_multiple_of(1500) && scheduler.tick() {
             let _ = cmd_tx.send(TrayCommand::Refresh);
         }
         // 裝置電量：間隔到就檢查（到期時才重讀設定，改間隔不用重啟）。
@@ -456,7 +582,9 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    // 離開迴圈時 _tray_icon 被 drop，系統匣圖示隨之移除。
+    // 離開迴圈時兩個匣圖示被 drop，系統匣圖示隨之移除。
+    drop(display_tray);
+    drop(volume_tray);
 }
 
 /// 裝置電量檢查：低於門檻且沒通知過的裝置跳氣球通知；

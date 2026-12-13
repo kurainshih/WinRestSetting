@@ -110,6 +110,101 @@ pub struct WinRestApp {
     confirm_tool: Option<String>,
 }
 
+/// 啟動時套用上次設定的結果訊息（主視窗第一次打開時顯示）。
+fn startup_status() -> &'static std::sync::Mutex<Option<String>> {
+    static STATUS: std::sync::OnceLock<std::sync::Mutex<Option<String>>> =
+        std::sync::OnceLock::new();
+    STATUS.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// 啟動時套用上次的音量與亮度。v0.10 起啟動不開主視窗（只常駐系統匣），
+/// 所以改在背景執行緒做（讀 DDC/CI 慢，不卡 UI），做完通知畫面重讀。
+/// 程式沒在跑的工作階段直接跳過（不算失敗）。
+pub fn apply_saved_settings(cmd_tx: mpsc::Sender<TrayCommand>) {
+    std::thread::spawn(move || {
+        #[cfg(windows)]
+        unsafe {
+            // 音量（Core Audio）與內建螢幕亮度（WMI）都要 COM。
+            let _ = windows::Win32::System::Com::CoInitializeEx(
+                None,
+                windows::Win32::System::Com::COINIT_MULTITHREADED,
+            );
+        }
+        let message = apply_saved_now();
+        if let Ok(mut slot) = startup_status().lock() {
+            *slot = Some(message);
+        }
+        let _ = cmd_tx.send(TrayCommand::Refresh);
+    });
+}
+
+fn apply_saved_now() -> String {
+    let saved = settings::load();
+    let sessions = audio::controller().sessions().unwrap_or_default();
+    let monitors = display::controller().monitors().unwrap_or_default();
+    let mut applied_master = false;
+    let mut applied_sessions = 0usize;
+    let mut applied_monitors = 0usize;
+    let mut failed: Vec<&str> = Vec::new();
+
+    if let Some(volume) = saved.master_volume {
+        match audio::controller().set_master_volume(volume) {
+            Ok(()) => applied_master = true,
+            Err(_) => failed.push("主音量"),
+        }
+    }
+    for (process_name, volume) in &saved.session_volumes {
+        let targets: Vec<&AudioSession> = sessions
+            .iter()
+            .filter(|s| s.process_name.eq_ignore_ascii_case(process_name))
+            .collect();
+        if targets.is_empty() {
+            continue;
+        }
+        let ok = targets.iter().all(|target| {
+            audio::controller()
+                .set_session_volume(&target.id, *volume)
+                .is_ok()
+        });
+        if ok {
+            applied_sessions += 1;
+        } else {
+            failed.push("程式音量");
+        }
+    }
+    for (monitor_id, percent) in &saved.monitor_brightness {
+        if !monitors.iter().any(|m| &m.id == monitor_id) {
+            continue;
+        }
+        match display::controller().set_brightness(monitor_id, *percent) {
+            Ok(()) => applied_monitors += 1,
+            Err(_) => failed.push("螢幕亮度"),
+        }
+    }
+    if !applied_master && applied_sessions == 0 && applied_monitors == 0 && failed.is_empty() {
+        return "沒有可套用的上次設定。".to_string();
+    }
+    let mut parts = String::from("已套用上次設定：");
+    if applied_master {
+        parts.push_str("主音量、");
+    }
+    if applied_sessions > 0 {
+        parts.push_str(&format!("{applied_sessions} 個程式音量、"));
+    }
+    if applied_monitors > 0 {
+        parts.push_str(&format!("{applied_monitors} 台螢幕亮度、"));
+    }
+    if parts.ends_with('、') {
+        parts.pop();
+    }
+    parts.push('。');
+    if !failed.is_empty() {
+        failed.dedup();
+        parts.push_str(&format!("（{} 套用失敗）", failed.join("、")));
+    }
+    parts
+}
+
 fn step_button(label: &str) -> Div {
     div()
         .px_3()
@@ -147,10 +242,15 @@ impl WinRestApp {
             confirm_tool: None,
         };
         app.refresh();
-        if cfg!(windows) {
-            app.apply_saved();
-        } else {
+        if !cfg!(windows) {
             app.status = "非 Windows 環境：顯示範例資料，實際調整僅在 Windows 上生效。".to_string();
+        } else if let Some(message) = startup_status()
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+        {
+            // 啟動時（背景）套用上次設定的結果，主視窗第一次打開時顯示一次。
+            app.status = message;
         }
         app
     }
@@ -573,74 +673,11 @@ impl WinRestApp {
         self.status = message;
     }
 
-    /// 啟動時套用上次的設定。程式沒在跑的工作階段直接跳過（不算失敗），
-    /// 套用完重新讀取一次實際狀態，讓畫面顯示真正的數值。
-    fn apply_saved(&mut self) {
-        let mut applied_master = false;
-        let mut applied_sessions = 0usize;
-        let mut applied_monitors = 0usize;
-        let mut failed: Vec<&str> = Vec::new();
-
-        if let Some(volume) = self.settings.master_volume {
-            match audio::controller().set_master_volume(volume) {
-                Ok(()) => applied_master = true,
-                Err(_) => failed.push("主音量"),
-            }
-        }
-        for (process_name, volume) in self.settings.session_volumes.clone() {
-            let targets: Vec<AudioSession> = self
-                .sessions
-                .iter()
-                .filter(|s| s.process_name.eq_ignore_ascii_case(&process_name))
-                .cloned()
-                .collect();
-            if targets.is_empty() {
-                continue;
-            }
-            let mut ok = true;
-            for target in targets {
-                if audio::controller()
-                    .set_session_volume(&target.id, volume)
-                    .is_err()
-                {
-                    ok = false;
-                }
-            }
-            if ok {
-                applied_sessions += 1;
-            } else {
-                failed.push("程式音量");
-            }
-        }
-        for (monitor_id, percent) in self.settings.monitor_brightness.clone() {
-            if !self.monitors.iter().any(|m| m.id == monitor_id) {
-                continue;
-            }
-            match display::controller().set_brightness(&monitor_id, percent) {
-                Ok(()) => applied_monitors += 1,
-                Err(_) => failed.push("螢幕亮度"),
-            }
-        }
-        self.refresh();
-        if !applied_master && applied_sessions == 0 && applied_monitors == 0 && failed.is_empty() {
-            self.status = "沒有可套用的上次設定。".to_string();
-        } else {
-            let mut parts = String::from("已套用上次設定：");
-            if applied_master {
-                parts.push_str("主音量、");
-            }
-            if applied_sessions > 0 {
-                parts.push_str(&format!("{applied_sessions} 個程式音量、"));
-            }
-            if applied_monitors > 0 {
-                parts.push_str(&format!("{applied_monitors} 台螢幕亮度、"));
-            }
-            parts.pop();
-            parts.push('。');
-            if !failed.is_empty() {
-                parts.push_str(&format!("（{} 套用失敗）", failed.join("、")));
-            }
-            self.status = parts;
+    /// 重讀設定檔（面板或匣執行緒改了 `settings.json` 之後）。只換設定、不重讀系統狀態：
+    /// 面板拖曳／滾輪時會一直寫設定，每次都重讀 DDC/CI 會卡；面板收起時另外送 `Refresh`。
+    pub fn reload_settings(&mut self) {
+        if self.drag.is_none() {
+            self.settings = settings::load();
         }
     }
 
@@ -867,7 +904,8 @@ impl WinRestApp {
         #[cfg(windows)]
         {
             crate::tray::hide_main_window();
-            self.status = "已隱藏到系統匣。點一下匣圖示可再顯示主視窗。".to_string();
+            self.status =
+                "已隱藏到系統匣。右鍵點喇叭或太陽圖示選「設定…」可再顯示主視窗。".to_string();
         }
         #[cfg(not(windows))]
         {

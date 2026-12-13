@@ -84,6 +84,9 @@ pub struct Settings {
     /// 隱藏的裝置電量 key（不顯示、不通知）。
     #[serde(default)]
     pub battery_hidden: Vec<String>,
+    /// 是否已跳過「程式在系統匣執行中」的第一次提示（v0.10 起啟動不開主視窗）。
+    #[serde(default)]
+    pub tray_hint_shown: bool,
 }
 
 fn default_battery_low_threshold() -> u32 {
@@ -114,6 +117,7 @@ impl Default for Settings {
             battery_low_threshold: default_battery_low_threshold(),
             battery_poll_secs: default_battery_poll_secs(),
             battery_hidden: Vec::new(),
+            tray_hint_shown: false,
         }
     }
 }
