@@ -20,6 +20,8 @@ serde_json = "1"
 [target.'cfg(windows)'.dependencies]
 global-hotkey = "0.11.0"
 raw-window-handle = "0.6"
+# `#[interface]` 巨集展開時用 `::windows_core` 路徑，要直接相依（版本跟 windows 0.62 同一套）。
+windows-core = "0.62"
 tray-icon = "0.28.0"
 windows = { version = "0.62", features = [
     "Win32_Foundation",

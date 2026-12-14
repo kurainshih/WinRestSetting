@@ -8,7 +8,8 @@
 //! - 面板沒有標題列、不佔工作列按鈕（GPUI 的 `WindowKind::PopUp`＝
 //!   `WS_EX_TOOLWINDOW | WS_EX_TOPMOST`），背景是壓克力模糊，Win11 圓角。
 //!
-//! 音量面板：最上面是預設輸出裝置的主音量，下面每個發聲中的程式一列；
+//! 音量面板：最上面兩行是目前的輸出／輸入裝置，點一下展開清單、點裝置就切換預設；
+//! 接著是預設輸出裝置的主音量，下面每個發聲中的程式一列；
 //! 點左邊的圖示切換靜音，拖曳滑桿或在滑桿上滾滑鼠滾輪調整（滾輪一格 2%）。
 //! 亮度面板：每台螢幕一列，拖曳或滾輪調整；讀 DDC/CI 很慢，所以先顯示上次的快取，
 //! 再在背景重讀；寫入亮度也丟到背景執行緒，拖曳時只送最新的值，不會卡畫面。
@@ -29,7 +30,7 @@ use gpui::{
     WindowOptions, div, point, prelude::*, px, relative, rgb, rgba, size,
 };
 
-use crate::audio::{self, AudioSession, MasterVolume};
+use crate::audio::{self, AudioDevice, AudioSession, DeviceKind, MasterVolume};
 use crate::display::{self, Monitor};
 use crate::settings::{self, Settings};
 use crate::theme;
@@ -45,6 +46,10 @@ const PAD: f32 = 12.0;
 const HEADER_H: f32 = 36.0;
 /// 每一列（主音量／程式／螢幕）高度。
 const ROW_H: f32 = 48.0;
+/// 輸出／輸入裝置那兩行的高度。
+const PICKER_H: f32 = 36.0;
+/// 裝置清單展開後每個裝置一行的高度。
+const MENU_ITEM_H: f32 = 32.0;
 /// 主音量與程式清單之間的分隔線（含上下留白）。
 const DIVIDER_H: f32 = 17.0;
 /// 清單是空的（或讀取中）時那行提示的高度。
@@ -146,6 +151,11 @@ enum Icon {
     Mute,
     Brightness,
     Settings,
+    Speaker,
+    Microphone,
+    ChevronDown,
+    ChevronUp,
+    Check,
 }
 
 impl Icon {
@@ -162,6 +172,11 @@ impl Icon {
                 Icon::Mute => "\u{E74F}",
                 Icon::Brightness => "\u{E706}",
                 Icon::Settings => "\u{E713}",
+                Icon::Speaker => "\u{E7F5}",
+                Icon::Microphone => "\u{E720}",
+                Icon::ChevronDown => "\u{E70D}",
+                Icon::ChevronUp => "\u{E70E}",
+                Icon::Check => "\u{E73E}",
             }
         } else {
             match self {
@@ -169,6 +184,11 @@ impl Icon {
                 Icon::Mute => "×",
                 Icon::Brightness => "☀",
                 Icon::Settings => "⚙",
+                Icon::Speaker => "♪",
+                Icon::Microphone => "◎",
+                Icon::ChevronDown => "▾",
+                Icon::ChevronUp => "▴",
+                Icon::Check => "✓",
             }
         }
     }
@@ -660,6 +680,14 @@ pub struct VolumeFlyout {
     master: Option<MasterVolume>,
     sessions: Vec<AudioSession>,
     error: Option<String>,
+    /// 目前的預設輸出／輸入裝置（沒有裝置時是 `None`）。
+    output: Option<AudioDevice>,
+    input: Option<AudioDevice>,
+    /// 展開中的裝置清單（一次只開一個）與清單內容。
+    menu: Option<DeviceKind>,
+    menu_devices: Vec<AudioDevice>,
+    /// 切換裝置失敗的訊息，顯示在展開的清單下面。
+    device_error: Option<String>,
     drag: Option<VolumeTarget>,
     /// 這次打開面板有沒有改過東西（收起時通知主視窗重讀）。
     changed: bool,
@@ -694,6 +722,11 @@ impl VolumeFlyout {
             master: None,
             sessions: Vec::new(),
             error: None,
+            output: None,
+            input: None,
+            menu: None,
+            menu_devices: Vec::new(),
+            device_error: None,
             drag: None,
             changed: false,
             palette: Palette::current(),
@@ -720,6 +753,23 @@ impl VolumeFlyout {
             Ok(sessions) => self.sessions = sessions,
             Err(e) => self.error = Some(e.to_string()),
         }
+        // 讀不到預設裝置（例如沒接麥克風）就顯示「沒有…裝置」，不當成錯誤。
+        self.output = audio.default_device(DeviceKind::Output).ok().flatten();
+        self.input = audio.default_device(DeviceKind::Input).ok().flatten();
+        // 清單開著時一起重讀：插拔裝置、別處換了預設，打勾的位置會跟著變。
+        if let Some(kind) = self.menu {
+            self.load_menu(kind);
+        }
+    }
+
+    fn load_menu(&mut self, kind: DeviceKind) {
+        match audio::controller().devices(kind) {
+            Ok(devices) => self.menu_devices = devices,
+            Err(e) => {
+                self.menu_devices.clear();
+                self.device_error = Some(e.to_string());
+            }
+        }
     }
 
     fn desired_height(&self) -> f32 {
@@ -728,17 +778,75 @@ impl VolumeFlyout {
         } else {
             self.sessions.len() as f32 * ROW_H
         };
-        PAD / 2.0 + HEADER_H + ROW_H + DIVIDER_H + list + PAD + 2.0
+        let menu = if self.menu.is_some() {
+            let items = self.menu_devices.len().max(1) as f32;
+            let error = if self.device_error.is_some() {
+                1.0
+            } else {
+                0.0
+            };
+            (items + error) * MENU_ITEM_H
+        } else {
+            0.0
+        };
+        PAD / 2.0 + HEADER_H + 2.0 * PICKER_H + menu + ROW_H + DIVIDER_H + list + PAD + 2.0
     }
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.load();
+        self.relayout(window, cx);
+    }
+
+    /// 內容高度變了（清單展開／收合、程式數量變了）就重新調整面板大小。
+    fn relayout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let height = self.desired_height();
         if (height - self.height).abs() > 0.5 {
             self.height = height;
             place(window, cx, self.anchor, height);
         }
         cx.notify();
+    }
+
+    /// 點裝置那一行：展開清單，再點一次（或點另一行）就收起／換過去。
+    fn toggle_menu(&mut self, kind: DeviceKind) {
+        self.device_error = None;
+        if self.menu == Some(kind) {
+            self.menu = None;
+            self.menu_devices.clear();
+        } else {
+            self.menu = Some(kind);
+            self.load_menu(kind);
+        }
+    }
+
+    fn close_menu(&mut self) -> bool {
+        let was_open = self.menu.take().is_some();
+        self.menu_devices.clear();
+        self.device_error = None;
+        was_open
+    }
+
+    /// 在清單點了某個裝置：設成預設，成功就收起清單，主音量與程式清單改讀新裝置。
+    fn choose_device(&mut self, kind: DeviceKind, id: &str) {
+        let already_default = self.menu_devices.iter().any(|d| d.id == id && d.is_default);
+        if already_default {
+            self.close_menu();
+            return;
+        }
+        match audio::controller().set_default_device(kind, id) {
+            Ok(()) => {
+                self.close_menu();
+                self.changed = true;
+                self.load();
+                if let Some(tx) = &self.cmd_tx {
+                    let _ = tx.send(TrayCommand::AudioChanged);
+                }
+            }
+            Err(e) => {
+                self.device_error = Some(e.to_string());
+                self.load_menu(kind);
+            }
+        }
     }
 
     fn set_value(&mut self, target: &VolumeTarget, value: f32) {
@@ -882,6 +990,151 @@ impl VolumeFlyout {
     }
 }
 
+impl VolumeFlyout {
+    /// 「輸出／輸入」那一行：圖示、目前裝置名稱、展開箭頭；整行都可以點。
+    fn render_picker(&self, kind: DeviceKind, cx: &mut Context<Self>) -> Stateful<Div> {
+        let palette = self.palette;
+        let open = self.menu == Some(kind);
+        let (icon, label, current, key) = match kind {
+            DeviceKind::Output => (Icon::Speaker, "輸出", &self.output, "output"),
+            DeviceKind::Input => (Icon::Microphone, "輸入", &self.input, "input"),
+        };
+        let (name, name_color) = match current {
+            Some(device) => (device.name.clone(), palette.text),
+            None => (format!("沒有{label}裝置"), palette.subtext),
+        };
+        let chevron = if open {
+            Icon::ChevronUp
+        } else {
+            Icon::ChevronDown
+        };
+        div()
+            .id(format!("picker-{key}"))
+            .flex()
+            .flex_row()
+            .flex_none()
+            .items_center()
+            .gap(px(GAP))
+            .h(px(PICKER_H))
+            .w_full()
+            .rounded_md()
+            .cursor_pointer()
+            .when(open, |line| line.bg(palette.hover))
+            .hover(move |style| style.bg(palette.hover))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .w(px(ICON_W))
+                    .child(icon.render(palette.text).text_base()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(palette.subtext)
+                    .child(label),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .text_color(name_color)
+                    .truncate()
+                    .child(name),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .w(px(VALUE_W))
+                    .child(chevron.render(palette.subtext).text_xs()),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.toggle_menu(kind);
+                this.relayout(window, cx);
+            }))
+    }
+
+    /// 展開的裝置清單：每個啟用中的裝置一行，目前的預設打勾，點了就切換。
+    fn render_menu(&self, kind: DeviceKind, cx: &mut Context<Self>) -> Div {
+        let palette = self.palette;
+        let label = match kind {
+            DeviceKind::Output => "輸出",
+            DeviceKind::Input => "輸入",
+        };
+        let mut menu = div().flex().flex_col().flex_none().w_full();
+        let message_line = |text: String| {
+            div()
+                .flex()
+                .items_center()
+                .h(px(MENU_ITEM_H))
+                .pl(px(ICON_W + GAP))
+                .text_xs()
+                .text_color(palette.subtext)
+                .truncate()
+                .child(text)
+        };
+        if self.menu_devices.is_empty() {
+            menu = menu.child(message_line(format!("找不到啟用中的{label}裝置")));
+        }
+        for (index, device) in self.menu_devices.iter().enumerate() {
+            let id = device.id.clone();
+            let check = if device.is_default {
+                Icon::Check.render(palette.accent).text_sm()
+            } else {
+                div()
+            };
+            menu = menu.child(
+                div()
+                    .id(format!("device-{label}-{index}"))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(GAP))
+                    .h(px(MENU_ITEM_H))
+                    .w_full()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(palette.hover))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .justify_center()
+                            .w(px(ICON_W))
+                            .child(check),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .text_color(if device.is_default {
+                                palette.accent
+                            } else {
+                                palette.text
+                            })
+                            .truncate()
+                            .child(device.name.clone()),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.choose_device(kind, &id);
+                        this.relayout(window, cx);
+                    })),
+            );
+        }
+        if let Some(error) = self.device_error.clone() {
+            menu = menu.child(message_line(error));
+        }
+        menu
+    }
+}
+
 impl Drop for VolumeFlyout {
     fn drop(&mut self) {
         // 面板收起：有改過音量就讓主視窗（若開著）重讀一次，畫面才不會停在舊值。
@@ -899,9 +1152,14 @@ impl Render for VolumeFlyout {
         let mut root = panel(palette)
             .id("volume-flyout")
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, _| {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
-                    window.remove_window();
+                    // 清單開著時先收清單，再按一次才收面板。
+                    if this.close_menu() {
+                        this.relayout(window, cx);
+                    } else {
+                        window.remove_window();
+                    }
                 }
             }))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
@@ -931,6 +1189,13 @@ impl Render for VolumeFlyout {
                 palette,
             ));
 
+        for kind in [DeviceKind::Output, DeviceKind::Input] {
+            root = root.child(self.render_picker(kind, cx));
+            if self.menu == Some(kind) {
+                root = root.child(self.render_menu(kind, cx));
+            }
+        }
+
         if let Some(master) = self.master.clone() {
             let icon = if master.muted {
                 Icon::Mute
@@ -940,7 +1205,8 @@ impl Render for VolumeFlyout {
             root = root.child(self.render_row(
                 VolumeTarget::Master,
                 "master".to_string(),
-                master.device_name.clone(),
+                // 裝置名稱已經顯示在上面的「輸出」那一行。
+                "主音量".to_string(),
                 icon.render(palette.text).text_lg(),
                 master.volume,
                 master.muted,
