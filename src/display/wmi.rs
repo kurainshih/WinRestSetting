@@ -6,14 +6,14 @@
 //!   寫入亮度。
 //!
 //! 這是 Twinkle Tray 對內建螢幕的做法。WMI 連線每次操作重新建立，
-//! 不保留跨呼叫的 COM 物件；`CoInitializeSecurity` 整個行程只呼叫一次，
-//! 失敗也繼續（可能已被其他程式庫初始化）。
+//! 不保留跨呼叫的 COM 物件；COM 初始化見 `crate::com`。
 
 use super::{DisplayError, DisplayResult};
-use std::sync::Once;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoInitializeSecurity,
-    CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE,
+    CLSCTX_ALL, CoCreateInstance, CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_DEFAULT,
+    RPC_C_IMP_LEVEL_IMPERSONATE,
 };
 use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
 use windows::Win32::System::Variant::{VARIANT, VT_BSTR, VT_UI1, VT_UI4, VariantClear};
@@ -36,29 +36,15 @@ pub struct WmiMonitor {
     pub methods_path: String,
 }
 
-static COM_INIT: Once = Once::new();
-
-fn ensure_com() {
-    COM_INIT.call_once(|| unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        // WMI 要求先設定 COM 安全層；整行程只能設定一次，失敗就略過，
-        // 後面的 ConnectServer / CoSetProxyBlanket 失敗時再報錯。
-        let _ = CoInitializeSecurity(
-            None,
-            -1,
-            None,
-            None,
-            RPC_C_AUTHN_LEVEL_DEFAULT,
-            RPC_C_IMP_LEVEL_IMPERSONATE,
-            None,
-            EOAC_NONE,
-            None,
-        );
-    });
+/// InstanceName → `WmiMonitorBrightnessMethods` 的 `__PATH`。列舉時更新；設定亮度時直接查表，
+/// 不用每調一次就把兩個 WMI 類別都重查一遍（拖曳滑桿時每次省下兩次 WMI 查詢）。
+fn method_paths() -> &'static Mutex<HashMap<String, String>> {
+    static PATHS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    PATHS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn connect() -> DisplayResult<IWbemServices> {
-    ensure_com();
+    crate::com::ensure();
     let locator: IWbemLocator = unsafe {
         CoCreateInstance(&WbemLocator, None, CLSCTX_ALL)
             .map_err(|e| DisplayError(format!("建立 WMI 連線器失敗：{e}")))?
@@ -194,11 +180,18 @@ pub fn list_brightness() -> DisplayResult<Vec<WmiMonitor>> {
 /// 設定指定 InstanceName 的內建螢幕亮度（0~100）。
 pub fn set_brightness(instance_name: &str, brightness: u8) -> DisplayResult<()> {
     let services = connect()?;
-    let monitors = list_brightness_with(&services)?;
-    let target = monitors
-        .iter()
-        .find(|m| m.instance_name == instance_name)
-        .ok_or_else(|| DisplayError(format!("找不到 WMI 螢幕 {instance_name}")))?;
+    let cached = method_paths()
+        .lock()
+        .ok()
+        .and_then(|paths| paths.get(instance_name).cloned());
+    let methods_path = match cached {
+        Some(path) => path,
+        None => list_brightness_with(&services)?
+            .into_iter()
+            .find(|m| m.instance_name == instance_name)
+            .map(|m| m.methods_path)
+            .ok_or_else(|| DisplayError(format!("找不到 WMI 螢幕 {instance_name}")))?,
+    };
 
     let mut class_obj: Option<IWbemClassObject> = None;
     unsafe {
@@ -244,7 +237,7 @@ pub fn set_brightness(instance_name: &str, brightness: u8) -> DisplayResult<()> 
     unsafe {
         services
             .ExecMethod(
-                &BSTR::from(target.methods_path.as_str()),
+                &BSTR::from(methods_path.as_str()),
                 &BSTR::from("WmiSetBrightness"),
                 WBEM_GENERIC_FLAG_TYPE(0),
                 None::<&IWbemContext>,
@@ -307,6 +300,12 @@ fn list_brightness_with(services: &IWbemServices) -> DisplayResult<Vec<WmiMonito
             current_brightness: brightness,
             methods_path,
         });
+    }
+    if let Ok(mut paths) = method_paths().lock() {
+        paths.clear();
+        for monitor in &monitors {
+            paths.insert(monitor.instance_name.clone(), monitor.methods_path.clone());
+        }
     }
     Ok(monitors)
 }
