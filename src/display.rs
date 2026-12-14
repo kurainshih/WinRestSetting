@@ -50,7 +50,8 @@ impl Monitor {
         if self.max_brightness == 0 {
             return 0;
         }
-        self.brightness * 100 / self.max_brightness
+        // 四捨五入：DDC 最大值不是 100 的螢幕（例如 0~255）用截斷會一直少 1%。
+        (self.brightness * 100 + self.max_brightness / 2) / self.max_brightness
     }
 
     /// 這台螢幕能不能調亮度。

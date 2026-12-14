@@ -10,6 +10,8 @@ mod wmi;
 use super::{
     BrightnessSource, DisplayController, DisplayError, DisplayResult, Monitor, clamp_brightness,
 };
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 use windows::Win32::Devices::Display::{
     DestroyPhysicalMonitors, GetNumberOfPhysicalMonitorsFromHMONITOR,
     GetPhysicalMonitorsFromHMONITOR, GetVCPFeatureAndVCPFeatureReply, PHYSICAL_MONITOR,
@@ -21,6 +23,40 @@ use windows::core::BOOL;
 
 /// DDC/CI VCP code：亮度。
 const VCP_BRIGHTNESS: u8 = 0x10;
+
+/// 一台螢幕調亮度要走的路徑（上次列舉時記下來）。
+#[derive(Debug, Clone)]
+struct Route {
+    source: BrightnessSource,
+    wmi_instance: Option<String>,
+    /// DDC 的最大原始值（WMI 固定 100）。
+    max: u32,
+}
+
+/// `monitors()` 每次都會更新這張表。以前 `set_brightness` 每調一次都重新列舉
+/// 所有螢幕、逐台用 DDC/CI 讀亮度（每台幾十到上百毫秒，還會查一次 WMI），
+/// 拖曳亮度滑桿時非常慢；現在直接查表，找不到才重新列舉。
+fn routes() -> &'static Mutex<HashMap<String, Route>> {
+    static ROUTES: OnceLock<Mutex<HashMap<String, Route>>> = OnceLock::new();
+    ROUTES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// 取得一個 HMONITOR 底下的實體螢幕；失敗（虛擬螢幕、遠端桌面、部分 USB 顯示卡）
+/// 回傳空 Vec，不讓一台怪螢幕把整個清單弄失敗。呼叫端用完要 `DestroyPhysicalMonitors`。
+fn physical_monitors(hmonitor: HMONITOR) -> Vec<PHYSICAL_MONITOR> {
+    let mut count: u32 = 0;
+    if unsafe { GetNumberOfPhysicalMonitorsFromHMONITOR(hmonitor, &mut count) }.is_err()
+        || count == 0
+    {
+        return Vec::new();
+    }
+    let mut physical: Vec<PHYSICAL_MONITOR> =
+        (0..count).map(|_| unsafe { std::mem::zeroed() }).collect();
+    if unsafe { GetPhysicalMonitorsFromHMONITOR(hmonitor, &mut physical) }.is_err() {
+        return Vec::new();
+    }
+    physical
+}
 
 pub struct WindowsDisplayController;
 
@@ -100,16 +136,9 @@ where
     let hmonitors = enumerate_hmonitors()?;
     let mut ordinal = 0usize;
     for hmonitor in hmonitors {
-        let mut count: u32 = 0;
-        unsafe {
-            GetNumberOfPhysicalMonitorsFromHMONITOR(hmonitor, &mut count)
-                .map_err(|e| DisplayError(format!("取得實體螢幕數量失敗：{e}")))?;
-        }
-        let mut physical: Vec<PHYSICAL_MONITOR> =
-            (0..count).map(|_| unsafe { std::mem::zeroed() }).collect();
-        unsafe {
-            GetPhysicalMonitorsFromHMONITOR(hmonitor, &mut physical)
-                .map_err(|e| DisplayError(format!("取得實體螢幕失敗：{e}")))?;
+        let mut physical = physical_monitors(hmonitor);
+        if physical.is_empty() {
+            continue;
         }
         for pm in &physical {
             if ordinal == index {
@@ -140,16 +169,9 @@ impl DisplayController for WindowsDisplayController {
         let mut monitors = Vec::new();
         let mut index = 0usize;
         for hmonitor in hmonitors {
-            let mut count: u32 = 0;
-            unsafe {
-                GetNumberOfPhysicalMonitorsFromHMONITOR(hmonitor, &mut count)
-                    .map_err(|e| DisplayError(format!("取得實體螢幕數量失敗：{e}")))?;
-            }
-            let mut physical: Vec<PHYSICAL_MONITOR> =
-                (0..count).map(|_| unsafe { std::mem::zeroed() }).collect();
-            unsafe {
-                GetPhysicalMonitorsFromHMONITOR(hmonitor, &mut physical)
-                    .map_err(|e| DisplayError(format!("取得實體螢幕失敗：{e}")))?;
+            let mut physical = physical_monitors(hmonitor);
+            if physical.is_empty() {
+                continue;
             }
             for pm in &physical {
                 // PHYSICAL_MONITOR 是 packed struct，不能直接取欄位參照，
@@ -192,43 +214,81 @@ impl DisplayController for WindowsDisplayController {
                 }
             }
         }
+        if let Ok(mut table) = routes().lock() {
+            table.clear();
+            for monitor in &monitors {
+                table.insert(
+                    monitor.id.clone(),
+                    Route {
+                        source: monitor.source,
+                        wmi_instance: monitor.wmi_instance.clone(),
+                        // 不能調的螢幕記 0，設定時會重新讀一次並回報清楚的錯誤。
+                        max: if monitor.adjustable() {
+                            monitor.max_brightness
+                        } else {
+                            0
+                        },
+                    },
+                );
+            }
+        }
         Ok(monitors)
     }
 
     fn set_brightness(&self, id: &str, value: u32) -> DisplayResult<()> {
         let percent = clamp_brightness(value);
-        // 先查這台螢幕走哪條路徑（DDC 還是 WMI）。
-        let target = self
-            .monitors()?
-            .into_iter()
-            .find(|m| m.id == id)
-            .ok_or_else(|| DisplayError(format!("找不到編號為 {id} 的螢幕")))?;
-        match target.source {
+        // 先查這台螢幕走哪條路徑（DDC 還是 WMI）；表裡沒有才重新列舉一次。
+        let cached = routes()
+            .lock()
+            .ok()
+            .and_then(|table| table.get(id).cloned());
+        let route = match cached {
+            Some(route) => route,
+            None => {
+                let target = self
+                    .monitors()?
+                    .into_iter()
+                    .find(|m| m.id == id)
+                    .ok_or_else(|| DisplayError(format!("找不到編號為 {id} 的螢幕")))?;
+                Route {
+                    source: target.source,
+                    wmi_instance: target.wmi_instance,
+                    max: target.max_brightness,
+                }
+            }
+        };
+        match route.source {
             BrightnessSource::Wmi => {
-                let instance = target
+                let instance = route
                     .wmi_instance
                     .ok_or_else(|| DisplayError("此螢幕沒有 WMI 亮度執行個體".to_string()))?;
                 wmi::set_brightness(&instance, percent as u8)
             }
             BrightnessSource::Ddc => {
                 let index = parse_index(id)?;
+                let cached_max = route.max;
                 with_physical_monitor(index, |handle| {
-                    // 先讀最大值，把 0~100 換算成 DDC 原始值。
-                    let mut current: u32 = 0;
-                    let mut maximum: u32 = 100;
-                    let ok = unsafe {
-                        GetVCPFeatureAndVCPFeatureReply(
-                            handle,
-                            VCP_BRIGHTNESS,
-                            None,
-                            &mut current,
-                            Some(&mut maximum),
-                        )
+                    // 最大值上次列舉時讀過就直接用，省一次 DDC/CI 往返（每次幾十毫秒）。
+                    let maximum = if cached_max > 0 {
+                        cached_max
+                    } else {
+                        let mut current: u32 = 0;
+                        let mut maximum: u32 = 100;
+                        let ok = unsafe {
+                            GetVCPFeatureAndVCPFeatureReply(
+                                handle,
+                                VCP_BRIGHTNESS,
+                                None,
+                                &mut current,
+                                Some(&mut maximum),
+                            )
+                        };
+                        if ok == 0 || maximum == 0 {
+                            return Err(DisplayError("此螢幕不支援 DDC/CI 亮度調整".to_string()));
+                        }
+                        maximum
                     };
-                    if ok == 0 || maximum == 0 {
-                        return Err(DisplayError("此螢幕不支援 DDC/CI 亮度調整".to_string()));
-                    }
-                    let raw = percent * maximum / 100;
+                    let raw = (percent * maximum + 50) / 100;
                     let ok = unsafe { SetVCPFeature(handle, VCP_BRIGHTNESS, raw) };
                     if ok == 0 {
                         return Err(DisplayError(

@@ -13,13 +13,11 @@
 
 use serde::{Deserialize, Serialize};
 #[cfg(windows)]
-use std::sync::Once;
-#[cfg(windows)]
 use windows::Win32::Foundation::VARIANT_BOOL;
 #[cfg(windows)]
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoInitializeSecurity,
-    CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE,
+    CLSCTX_ALL, CoCreateInstance, CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_DEFAULT,
+    RPC_C_IMP_LEVEL_IMPERSONATE,
 };
 #[cfg(windows)]
 use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
@@ -46,29 +44,8 @@ pub struct UsbPowerState {
 const ROOT_HUB_MARKER: &str = "USB\\ROOT";
 
 #[cfg(windows)]
-static COM_INIT: Once = Once::new();
-
-#[cfg(windows)]
-fn ensure_com() {
-    COM_INIT.call_once(|| unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let _ = CoInitializeSecurity(
-            None,
-            -1,
-            None,
-            None,
-            RPC_C_AUTHN_LEVEL_DEFAULT,
-            RPC_C_IMP_LEVEL_IMPERSONATE,
-            None,
-            EOAC_NONE,
-            None,
-        );
-    });
-}
-
-#[cfg(windows)]
 fn connect() -> Result<IWbemServices, String> {
-    ensure_com();
+    crate::com::ensure();
     let locator: IWbemLocator =
         unsafe { CoCreateInstance(&WbemLocator, None, CLSCTX_ALL).map_err(|e| e.to_string())? };
     let services = unsafe {

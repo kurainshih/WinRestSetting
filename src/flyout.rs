@@ -355,9 +355,7 @@ fn panel(palette: Palette) -> Div {
 
 /// 寫入設定並通知主視窗重讀；寫入失敗時把錯誤丟到主視窗狀態列。
 fn persist(cmd_tx: &Option<mpsc::Sender<TrayCommand>>, update: impl FnOnce(&mut Settings)) {
-    let mut settings = settings::load();
-    update(&mut settings);
-    let message = match settings::save(&settings) {
+    let message = match settings::update(update) {
         Ok(()) => TrayCommand::SettingsChanged,
         Err(e) => TrayCommand::Status(format!("儲存設定失敗：{e}")),
     };
@@ -829,7 +827,7 @@ impl VolumeFlyout {
             Err(e) => self.error = Some(e.to_string()),
         }
         if let Some(tx) = &self.cmd_tx {
-            let _ = tx.send(TrayCommand::Refresh);
+            let _ = tx.send(TrayCommand::AudioChanged);
         }
     }
 
@@ -890,7 +888,7 @@ impl Drop for VolumeFlyout {
         if self.changed
             && let Some(tx) = &self.cmd_tx
         {
-            let _ = tx.send(TrayCommand::Refresh);
+            let _ = tx.send(TrayCommand::AudioChanged);
         }
     }
 }
@@ -1052,14 +1050,8 @@ fn brightness_writer() -> &'static Mutex<mpsc::Sender<(String, u32)>> {
     WRITER.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<(String, u32)>();
         std::thread::spawn(move || {
-            #[cfg(windows)]
-            unsafe {
-                // WMI（內建螢幕）要 COM；這條執行緒自己初始化成 MTA。
-                let _ = windows::Win32::System::Com::CoInitializeEx(
-                    None,
-                    windows::Win32::System::Com::COINIT_MULTITHREADED,
-                );
-            }
+            // WMI（內建螢幕）要 COM。
+            crate::com::ensure();
             while let Ok(first) = rx.recv() {
                 let mut pending: HashMap<String, u32> = HashMap::new();
                 pending.insert(first.0, first.1);

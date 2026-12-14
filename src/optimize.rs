@@ -871,7 +871,7 @@ pub fn run_op(op: &OptimizeOp) -> Result<(), String> {
             }
         }
         OptimizeOp::Shell { program, args } => {
-            let output = std::process::Command::new(program)
+            let output = crate::process::command(program)
                 .args(*args)
                 .output()
                 .map_err(|e| e.to_string())?;
@@ -901,7 +901,7 @@ pub fn run_ops(ops: &[OptimizeOp]) -> Result<(), String> {
 #[cfg(windows)]
 pub fn set_task_enabled(path: &str, enable: bool) -> Result<(), String> {
     let action = if enable { "/ENABLE" } else { "/DISABLE" };
-    let output = std::process::Command::new("schtasks")
+    let output = crate::process::command("schtasks")
         .args(["/Change", "/TN", path, action])
         .output()
         .map_err(|e| e.to_string())?;
@@ -929,7 +929,7 @@ pub fn set_task_enabled(_path: &str, _enable: bool) -> Result<(), String> {
 /// 啟用電源計畫（走 `powercfg /setactive`，owned 字串 GUID）。
 #[cfg(windows)]
 pub fn activate_power_plan(guid: &str) -> Result<(), String> {
-    let output = std::process::Command::new("powercfg")
+    let output = crate::process::command("powercfg")
         .args(["/setactive", guid])
         .output()
         .map_err(|e| e.to_string())?;
@@ -1019,7 +1019,7 @@ pub fn query_task_enabled(path: &str) -> Result<Option<bool>, String> {
             return Ok(map.get(path).copied());
         }
     }
-    let output = std::process::Command::new("schtasks")
+    let output = crate::process::command("schtasks")
         .args(["/Query", "/TN", path, "/FO", "LIST"])
         .output()
         .map_err(|e| e.to_string())?;
@@ -1061,7 +1061,7 @@ pub fn warm_task_cache() {}
 
 #[cfg(windows)]
 fn query_all_task_states() -> Result<std::collections::HashMap<String, bool>, String> {
-    let output = std::process::Command::new("schtasks")
+    let output = crate::process::command("schtasks")
         .args(["/Query", "/FO", "LIST"])
         .output()
         .map_err(|e| e.to_string())?;
@@ -1093,7 +1093,7 @@ pub fn query_task_enabled(_path: &str) -> Result<Option<bool>, String> {
 /// 查詢作用中的電源計畫，回傳 (GUID, 名稱)；查不到回 `None`。
 #[cfg(windows)]
 pub fn query_active_power_plan() -> Result<Option<(String, String)>, String> {
-    let output = std::process::Command::new("powercfg")
+    let output = crate::process::command("powercfg")
         .args(["/getactivescheme"])
         .output()
         .map_err(|e| e.to_string())?;
@@ -1865,8 +1865,8 @@ pub fn nic_device_keys() -> Vec<String> {
 #[cfg(windows)]
 pub fn is_laptop() -> bool {
     use windows::Win32::System::Com::{
-        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoInitializeSecurity,
-        CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE,
+        CLSCTX_ALL, CoCreateInstance, CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_DEFAULT,
+        RPC_C_IMP_LEVEL_IMPERSONATE,
     };
     use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
     use windows::Win32::System::Variant::{VARIANT, VT_I4, VariantClear};
@@ -1876,21 +1876,7 @@ pub fn is_laptop() -> bool {
     };
     use windows::core::{BSTR, PCWSTR};
 
-    static COM_INIT: std::sync::Once = std::sync::Once::new();
-    COM_INIT.call_once(|| unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let _ = CoInitializeSecurity(
-            None,
-            -1,
-            None,
-            None,
-            RPC_C_AUTHN_LEVEL_DEFAULT,
-            RPC_C_IMP_LEVEL_IMPERSONATE,
-            None,
-            EOAC_NONE,
-            None,
-        );
-    });
+    crate::com::ensure();
     unsafe {
         let locator: IWbemLocator = match CoCreateInstance(&WbemLocator, None, CLSCTX_ALL) {
             Ok(locator) => locator,
@@ -2245,7 +2231,7 @@ pub fn revert_optimize(id: &str) -> Result<String, String> {
 /// 回傳新計畫的 GUID（寫入時不需要，狀態靠名稱判斷）。
 #[cfg(windows)]
 fn install_power_plan() -> Result<(), String> {
-    let output = std::process::Command::new("powercfg")
+    let output = crate::process::command("powercfg")
         .args(["/duplicatescheme", HIGH_PERFORMANCE_GUID])
         .output()
         .map_err(|e| e.to_string())?;
@@ -2257,7 +2243,7 @@ fn install_power_plan() -> Result<(), String> {
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let (guid, _) = parse_power_scheme(&text).ok_or("解析新電源計畫 GUID 失敗")?;
-    let output = std::process::Command::new("powercfg")
+    let output = crate::process::command("powercfg")
         .args(["/changename", &guid, POWER_PLAN_NAME])
         .output()
         .map_err(|e| e.to_string())?;
@@ -2294,7 +2280,12 @@ pub fn parse_reserved_storage_state(text: &str) -> Option<bool> {
 /// 查詢保留儲存空間目前是否啟用（走 DISM）。查不到回 `None`。
 #[cfg(windows)]
 fn query_reserved_storage_enabled() -> Option<bool> {
-    let output = std::process::Command::new("DISM")
+    // `DISM /Online` 一定要管理員權限，沒有就會失敗（還要先花一兩秒啟動 DISM）：
+    // 一般權限直接回 None，不在每次重新整理時白跑一次。
+    if !crate::elevate::is_admin() {
+        return None;
+    }
+    let output = crate::process::command("DISM")
         .args(["/Online", "/Get-ReservedStorageState"])
         .output()
         .ok()?;
@@ -2317,7 +2308,7 @@ fn set_reserved_storage(enabled: bool) -> Result<(), String> {
     } else {
         "/State:Disabled"
     };
-    let output = std::process::Command::new("DISM")
+    let output = crate::process::command("DISM")
         .args(["/Online", "/Set-ReservedStorageState", state])
         .output()
         .map_err(|e| e.to_string())?;

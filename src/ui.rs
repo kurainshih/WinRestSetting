@@ -122,14 +122,8 @@ fn startup_status() -> &'static std::sync::Mutex<Option<String>> {
 /// 程式沒在跑的工作階段直接跳過（不算失敗）。
 pub fn apply_saved_settings(cmd_tx: mpsc::Sender<TrayCommand>) {
     std::thread::spawn(move || {
-        #[cfg(windows)]
-        unsafe {
-            // 音量（Core Audio）與內建螢幕亮度（WMI）都要 COM。
-            let _ = windows::Win32::System::Com::CoInitializeEx(
-                None,
-                windows::Win32::System::Com::COINIT_MULTITHREADED,
-            );
-        }
+        // 音量（Core Audio）與內建螢幕亮度（WMI）都要 COM。
+        crate::com::ensure();
         let message = apply_saved_now();
         if let Ok(mut slot) = startup_status().lock() {
             *slot = Some(message);
@@ -256,6 +250,12 @@ impl WinRestApp {
     }
 
     pub fn refresh(&mut self) {
+        self.refresh_audio();
+        self.refresh_rest();
+    }
+
+    /// 只重讀音量（主音量＋各程式），新出現的程式套用預設音量／靜音。
+    pub fn refresh_audio(&mut self) {
         let audio = audio::controller();
         match audio.master() {
             Ok(master) => self.master = Some(master),
@@ -297,6 +297,9 @@ impl WinRestApp {
             }
             Err(e) => self.status = e.to_string(),
         }
+    }
+
+    fn refresh_rest(&mut self) {
         let display = display::controller();
         match display.monitors() {
             Ok(monitors) => self.monitors = monitors,
@@ -309,7 +312,12 @@ impl WinRestApp {
                 self.monitors.len()
             );
         }
-        self.refresh_optimize();
+        // 最佳化狀態要讀上百個登錄值，還會跑 schtasks／powercfg：只有正在看那一頁時才重讀
+        // （切到「最佳化」分頁時會讀一次）。以前快捷鍵、正規化每次觸發重新整理都會跑一遍，
+        // 主視窗開著時會卡頓。
+        if self.tab == Tab::Optimize {
+            self.refresh_optimize();
+        }
         if self.tab == Tab::Battery {
             self.refresh_battery();
         }
@@ -373,6 +381,23 @@ impl WinRestApp {
         self.feature_loading = false;
     }
 
+    /// 以 UAC 提權執行一個操作；提權程序結束後把結果寫到狀態列並自動重新整理。
+    fn run_elevated_ui(&mut self, args: &[&str], label: &str) {
+        let cmd_tx = self.cmd_tx.clone();
+        let label = label.to_string();
+        elevate::run_elevated(args, move |result| {
+            let message = match result {
+                Ok(0) => format!("「{label}」已用管理員權限完成。"),
+                Ok(code) => format!("「{label}」執行失敗（結束代碼 {code}）。"),
+                Err(e) => e,
+            };
+            if let Some(tx) = cmd_tx {
+                let _ = tx.send(TrayCommand::Status(message));
+                let _ = tx.send(TrayCommand::Refresh);
+            }
+        });
+    }
+
     /// 執行一個工具。破壞性工具要按兩次確認；需管理員且目前不是管理員時
     /// 走 UAC 提權在主控台視窗執行，否則背景執行緒跑、結果回報狀態列。
     fn run_tool_ui(&mut self, id: &str, args: &[&str], destructive: bool, label: &str) {
@@ -386,14 +411,10 @@ impl WinRestApp {
         if tools::tool_needs_elevation(id) && !elevate::is_admin() {
             let mut elevated_args: Vec<&str> = vec!["--tool", id];
             elevated_args.extend_from_slice(args);
-            match elevate::run_elevated(&elevated_args) {
-                Ok(()) => {
-                    self.status = format!(
-                        "已啟動「{label}」，請在 UAC 視窗確認，進度看主控台視窗；完成後按重新整理。"
-                    );
-                }
-                Err(e) => self.status = e,
-            }
+            self.status = format!(
+                "已要求管理員權限執行「{label}」，請在 UAC 視窗按「是」，進度看主控台視窗。"
+            );
+            self.run_elevated_ui(&elevated_args, label);
             return;
         }
         let Some(cmd_tx) = self.cmd_tx.clone() else {
@@ -540,13 +561,8 @@ impl WinRestApp {
                 ],
             };
             let args_ref: Vec<&str> = args.iter().map(String::as_str).collect();
-            match elevate::run_elevated(&args_ref) {
-                Ok(()) => {
-                    self.status =
-                        "已要求管理員權限，請在 UAC 視窗確認；完成後請按「重新整理」。".to_string();
-                }
-                Err(e) => self.status = e,
-            }
+            self.status = "已要求管理員權限，請在 UAC 視窗按「是」。".to_string();
+            self.run_elevated_ui(&args_ref, item.name);
             return;
         }
         let result = match choice {
@@ -627,13 +643,8 @@ impl WinRestApp {
                 ],
             };
             let args_ref: Vec<&str> = args.iter().map(String::as_str).collect();
-            match elevate::run_elevated(&args_ref) {
-                Ok(()) => {
-                    self.status =
-                        "已要求管理員權限，請在 UAC 視窗確認；完成後請按「重新整理」。".to_string();
-                }
-                Err(e) => self.status = e,
-            }
+            self.status = "已要求管理員權限，請在 UAC 視窗按「是」。".to_string();
+            self.run_elevated_ui(&args_ref, item.name);
             return;
         }
         let result = match choice {

@@ -71,6 +71,9 @@ pub enum TrayCommand {
     Quit,
     /// 匣執行緒改了系統狀態（快捷鍵／選單），主視窗與面板重新讀取。
     Refresh,
+    /// 只有音量變了（音量快捷鍵、正規化、音量面板）：只重讀音量，
+    /// 不重讀螢幕（DDC/CI 每台要幾十到上百毫秒）。
+    AudioChanged,
     /// `settings.json` 被別處（面板、匣執行緒）改了，主視窗重讀設定。
     SettingsChanged,
     /// 開機啟動狀態改變（由匣選單切換時），主視窗同步按鈕狀態。
@@ -199,6 +202,50 @@ fn make_icon(glyph: Glyph, light_taskbar: bool) -> Option<tray_icon::Icon> {
     tray_icon::Icon::from_rgba(glyph.rgba(light_taskbar), ICON_SIZE, ICON_SIZE).ok()
 }
 
+#[cfg(windows)]
+const ICON_UPDATE_INTERVAL: Duration = Duration::from_millis(500);
+#[cfg(windows)]
+const THEME_CHECK_INTERVAL: Duration = Duration::from_secs(2);
+#[cfg(windows)]
+const NORMALIZE_INTERVAL: Duration = Duration::from_secs(1);
+#[cfg(windows)]
+const SCHEDULE_INTERVAL: Duration = Duration::from_secs(30);
+
+/// 取出並分派這條執行緒的所有 Win32 訊息；收到 `WM_QUIT` 回傳 false。
+#[cfg(windows)]
+fn pump_messages() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage, WM_QUIT,
+    };
+    let mut msg = MSG::default();
+    unsafe {
+        while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            if msg.message == WM_QUIT {
+                return false;
+            }
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    true
+}
+
+/// 睡到有新訊息進來或 `timeout` 到期（點圖示、按快捷鍵會立刻叫醒，不用等輪詢）。
+#[cfg(windows)]
+fn wait_for_messages(timeout: Duration) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, QS_ALLINPUT,
+    };
+    unsafe {
+        let _ = MsgWaitForMultipleObjectsEx(
+            None,
+            timeout.as_millis() as u32,
+            QS_ALLINPUT,
+            MWMO_INPUTAVAILABLE,
+        );
+    }
+}
+
 /// 目前主音量對應的喇叭字形與提示文字。
 #[cfg(windows)]
 fn volume_state() -> (Glyph, String) {
@@ -278,7 +325,11 @@ fn apply_hotkey(action: HotkeyAction, cmd_tx: &mpsc::Sender<TrayCommand>) {
         HotkeyAction::BrightnessUp => adjust_brightness(5),
         HotkeyAction::BrightnessDown => adjust_brightness(-5),
     }
-    let _ = cmd_tx.send(TrayCommand::Refresh);
+    let command = match action {
+        HotkeyAction::BrightnessUp | HotkeyAction::BrightnessDown => TrayCommand::Refresh,
+        _ => TrayCommand::AudioChanged,
+    };
+    let _ = cmd_tx.send(command);
 }
 
 #[cfg(windows)]
@@ -288,15 +339,8 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
     use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-    // 這條執行緒會呼叫音量（Core Audio）與 WMI 亮度，必須自己初始化 COM。
-    // 以前靠各模組的 `Once` 只初始化「第一個」呼叫的執行緒（通常是 UI 執行緒），
-    // 匣執行緒的快捷鍵／正規化可能拿到 CO_E_NOTINITIALIZED。
-    unsafe {
-        let _ = windows::Win32::System::Com::CoInitializeEx(
-            None,
-            windows::Win32::System::Com::COINIT_MULTITHREADED,
-        );
-    }
+    // 這條執行緒會呼叫音量（Core Audio）與 WMI 亮度；COM 是每條執行緒各自初始化的。
+    crate::com::ensure();
 
     // ---------- 右鍵選單 ----------
     // 兩個圖示各一份選單；「開機啟動」兩邊都有，切換時兩個勾選一起同步。
@@ -373,14 +417,12 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
 
     // 第一次執行：程式只住在系統匣、不開視窗，跳一次提示告訴使用者在哪裡。
     {
-        let mut current = settings::load();
-        if !current.tray_hint_shown {
+        if !settings::load().tray_hint_shown {
             notify::show_balloon(
                 "WinRestSetting 在系統匣執行中",
                 "點喇叭圖示調整各程式音量、點太陽圖示調整螢幕亮度；右鍵選單可開啟設定。",
             );
-            current.tray_hint_shown = true;
-            if settings::save(&current).is_ok() {
+            if settings::update(|s| s.tray_hint_shown = true).is_ok() {
                 let _ = cmd_tx.send(TrayCommand::SettingsChanged);
             }
         }
@@ -452,7 +494,12 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
     // 裝置電量監控：依設定間隔輪詢，低電量跳氣球通知（每台只通知一次）。
     let mut battery_notified: HashSet<String> = HashSet::new();
     let mut next_battery_check = Instant::now();
-    let mut loop_count: u32 = 0;
+    // 各項背景工作的下次執行時間（以前用「迴圈第幾圈」計時；現在迴圈會被訊息提早叫醒，改用時間）。
+    let start = Instant::now();
+    let mut next_icon_update = start + ICON_UPDATE_INTERVAL;
+    let mut next_theme_check = start + THEME_CHECK_INTERVAL;
+    let mut next_normalize = start + NORMALIZE_INTERVAL;
+    let mut next_schedule = start + SCHEDULE_INTERVAL;
 
     let set_startup_checks = |enabled: bool| {
         for item in &startup_items {
@@ -461,6 +508,12 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
     };
 
     loop {
+        // Win32 訊息迴圈：tray-icon 的匣圖示點擊／右鍵選單、global-hotkey 的快捷鍵，
+        // 都是送到這條執行緒的隱藏視窗，沒有人取出訊息就永遠不會觸發。
+        // 以前這裡只 sleep 輪詢 channel，點圖示、按快捷鍵其實都收不到。
+        if !pump_messages() {
+            break;
+        }
         while let Ok(event) = TrayIconEvent::receiver().try_recv() {
             if let TrayIconEvent::Click {
                 id,
@@ -544,10 +597,12 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         if shutdown {
             break;
         }
-        loop_count = loop_count.wrapping_add(1);
+        let now = Instant::now();
         // 每 0.5 秒：喇叭圖示跟著音量／靜音變化，游標提示顯示目前音量。
-        if loop_count.is_multiple_of(25) {
-            let theme_changed = if loop_count.is_multiple_of(100) {
+        if now >= next_icon_update {
+            next_icon_update = now + ICON_UPDATE_INTERVAL;
+            let theme_changed = if now >= next_theme_check {
+                next_theme_check = now + THEME_CHECK_INTERVAL;
                 let light = theme::system_uses_light_theme();
                 let changed = light != light_taskbar;
                 light_taskbar = light;
@@ -568,19 +623,38 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
                 let _ = tray.set_icon(make_icon(Glyph::Sun, light_taskbar));
             }
         }
-        if loop_count.is_multiple_of(50) && normalize::tick() {
-            let _ = cmd_tx.send(TrayCommand::Refresh);
+        if now >= next_normalize {
+            next_normalize = now + NORMALIZE_INTERVAL;
+            if normalize::tick() {
+                let _ = cmd_tx.send(TrayCommand::AudioChanged);
+            }
         }
-        if loop_count.is_multiple_of(1500) && scheduler.tick() {
-            let _ = cmd_tx.send(TrayCommand::Refresh);
+        if now >= next_schedule {
+            next_schedule = now + SCHEDULE_INTERVAL;
+            if scheduler.tick() {
+                let _ = cmd_tx.send(TrayCommand::Refresh);
+            }
         }
         // 裝置電量：間隔到就檢查（到期時才重讀設定，改間隔不用重啟）。
-        if Instant::now() >= next_battery_check {
+        if now >= next_battery_check {
             let poll_secs = settings::load().battery_poll_secs.max(10) as u64;
             next_battery_check = Instant::now() + Duration::from_secs(poll_secs);
             battery_tick(&mut battery_notified);
         }
-        std::thread::sleep(Duration::from_millis(20));
+        // 等到有訊息進來，或下一件背景工作到期（最多 100 毫秒，順便檢查主執行緒的要求）。
+        let next_due = [
+            next_icon_update,
+            next_normalize,
+            next_schedule,
+            next_battery_check,
+        ]
+        .into_iter()
+        .min()
+        .unwrap_or(now);
+        let wait = next_due
+            .saturating_duration_since(Instant::now())
+            .min(Duration::from_millis(100));
+        wait_for_messages(wait);
     }
     // 離開迴圈時兩個匣圖示被 drop，系統匣圖示隨之移除。
     drop(display_tray);

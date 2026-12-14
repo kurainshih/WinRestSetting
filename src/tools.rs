@@ -346,11 +346,10 @@ pub fn parse_dism_features(text: &str) -> std::collections::HashMap<String, bool
 mod windows_impl {
     use super::{DnsPreset, WindowsFeature, parse_dism_features};
     use std::collections::HashMap;
-    use std::process::Command;
 
     fn run_command(program: &str, args: &[&str]) -> Result<String, String> {
         println!("> {program} {}", args.join(" "));
-        let output = Command::new(program)
+        let output = crate::process::command(program)
             .args(args)
             .output()
             .map_err(|e| format!("{program} 執行失敗：{e}"))?;
@@ -373,10 +372,8 @@ mod windows_impl {
     // -- 系統還原點（WMI root\default SystemRestore）-------------------------
 
     pub fn create_restore_point() -> Result<String, String> {
-        use std::sync::Once;
         use windows::Win32::System::Com::{
-            CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-            CoInitializeSecurity, CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_DEFAULT,
+            CLSCTX_ALL, CoCreateInstance, CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_DEFAULT,
             RPC_C_IMP_LEVEL_IMPERSONATE,
         };
         use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
@@ -386,21 +383,7 @@ mod windows_impl {
         };
         use windows::core::{BSTR, PCWSTR};
 
-        static COM_INIT: Once = Once::new();
-        COM_INIT.call_once(|| unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            let _ = CoInitializeSecurity(
-                None,
-                -1,
-                None,
-                None,
-                RPC_C_AUTHN_LEVEL_DEFAULT,
-                RPC_C_IMP_LEVEL_IMPERSONATE,
-                None,
-                EOAC_NONE,
-                None,
-            );
-        });
+        crate::com::ensure();
 
         fn pcwstr(name: &str) -> (Vec<u16>, PCWSTR) {
             let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
@@ -607,7 +590,7 @@ mod windows_impl {
     // -- Windows 選用功能（DISM）---------------------------------------------
 
     pub fn feature_states() -> HashMap<String, bool> {
-        let Ok(output) = Command::new("DISM")
+        let Ok(output) = crate::process::command("DISM")
             .args(["/Online", "/Get-Features", "/Format:Table"])
             .output()
         else {
@@ -656,7 +639,7 @@ mod windows_impl {
 
     pub fn remove_onedrive() -> Result<String, String> {
         // 先結束 OneDrive 程序（沒在跑也沒關係）。
-        let _ = Command::new("taskkill")
+        let _ = crate::process::command("taskkill")
             .args(["/f", "/im", "OneDrive.exe"])
             .output();
         let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
@@ -669,7 +652,7 @@ mod windows_impl {
             .find(|p| std::path::Path::new(p).exists())
             .ok_or("找不到 OneDriveSetup.exe（可能已移除）")?;
         println!("> {setup} /uninstall");
-        let status = Command::new(setup)
+        let status = crate::process::command(setup)
             .arg("/uninstall")
             .status()
             .map_err(|e| format!("執行 OneDrive 解除安裝失敗：{e}"))?;

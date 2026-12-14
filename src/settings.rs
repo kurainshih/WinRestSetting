@@ -11,6 +11,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Mutex;
+
+/// 同一個行程裡好幾條執行緒都會寫設定（面板、匣選單、主視窗）。寫入與「讀→改→寫」
+/// 都要排隊，否則兩邊同時寫會互相蓋掉，或同時寫同一個暫存檔。
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 /// 亮度排程的一筆：開始～結束時間內把亮度設為 `brightness`。
 /// `start_minutes` / `end_minutes` 是從午夜起算的分鐘數（0..1440）；
@@ -186,7 +191,16 @@ pub fn load() -> Settings {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Settings::default();
     };
-    let mut settings: Settings = serde_json::from_str(&text).unwrap_or_default();
+    let mut settings: Settings = match serde_json::from_str(&text) {
+        Ok(settings) => settings,
+        Err(_) => {
+            // 設定檔壞了（例如寫到一半斷電）：先留一份備份再用預設值，
+            // 免得下一次存檔把使用者原本的設定整個蓋掉、救不回來。
+            let path = settings_path();
+            let _ = std::fs::copy(&path, path.with_extension("json.bad"));
+            Settings::default()
+        }
+    };
     // v0.1 的 session_volumes key 是 process id（純數字），重開機後無效，濾掉。
     settings
         .session_volumes
@@ -197,6 +211,19 @@ pub fn load() -> Settings {
 /// 原子寫入：先寫暫存檔再改名，避免背景執行緒（正規化／排程）
 /// 在寫入途中讀到一半的設定檔。
 pub fn save(settings: &Settings) -> std::io::Result<()> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    save_unlocked(settings)
+}
+
+/// 讀出目前設定、交給 `change` 修改、再寫回去，整段排隊執行（不會被別的執行緒插隊蓋掉）。
+pub fn update(change: impl FnOnce(&mut Settings)) -> std::io::Result<()> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut settings = load();
+    change(&mut settings);
+    save_unlocked(&settings)
+}
+
+fn save_unlocked(settings: &Settings) -> std::io::Result<()> {
     let path = settings_path();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;

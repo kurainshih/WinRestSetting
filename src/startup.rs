@@ -34,7 +34,8 @@ pub fn is_enabled() -> bool {
             return false;
         };
         match run.get_value::<String, _>(VALUE_NAME) {
-            Ok(value) => value == exe,
+            // 舊版寫的是沒加引號的路徑，新版有加引號：兩種都算。
+            Ok(value) => value.trim().trim_matches('"').eq_ignore_ascii_case(&exe),
             Err(_) => false,
         }
     }
@@ -53,7 +54,9 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
             .map_err(|e| format!("開啟 Run 登錄機碼失敗：{e}"))?;
         if enabled {
             let exe = current_exe_string().ok_or_else(|| "取不到執行檔路徑".to_string())?;
-            run.set_value(VALUE_NAME, &exe)
+            // 路徑加引號：執行檔放在有空白的資料夾（例如「C:\Program Files\…」或使用者名稱
+            // 有空白）時，沒加引號的 Run 值可能啟動失敗，或被同名的其他程式搶先執行。
+            run.set_value(VALUE_NAME, &format!("\"{exe}\""))
                 .map_err(|e| format!("寫入 Run 登錄值失敗：{e}"))?;
         } else {
             // 值不存在也算停用成功。

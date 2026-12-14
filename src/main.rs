@@ -34,6 +34,7 @@
 
 mod audio;
 mod battery;
+mod com;
 mod display;
 mod elevate;
 mod flyout;
@@ -43,6 +44,7 @@ mod notify;
 mod opt_customize;
 mod opt_table;
 mod optimize;
+mod process;
 mod schedule;
 mod settings;
 mod startup;
@@ -196,6 +198,33 @@ fn with_main(cx: &mut AsyncApp, main: &MainWindow, f: impl FnOnce(&mut ui::WinRe
     }
 }
 
+/// 用具名 mutex 確認只有一份 GUI 在跑；已經有一份時跳訊息告訴使用者圖示在哪裡，回傳 false。
+/// （提權 helper 的 `--optimize-*`／`--tool` 模式在這之前就處理掉了，不受影響。）
+#[cfg(windows)]
+fn acquire_single_instance() -> bool {
+    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows::Win32::System::Threading::CreateMutexW;
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW};
+    use windows::core::w;
+
+    unsafe {
+        // handle 刻意不關：程式結束時系統會自動釋放。
+        let handle = CreateMutexW(None, false, w!("Local\\WinRestSetting.SingleInstance"));
+        if handle.is_ok() && GetLastError() == ERROR_ALREADY_EXISTS {
+            MessageBoxW(
+                None,
+                w!(
+                    "WinRestSetting 已經在執行了。\n\n點工作列右下角的喇叭或太陽圖示（可能收在「^」裡）；在圖示上按右鍵選「設定…」可以開設定視窗。"
+                ),
+                w!("WinRestSetting"),
+                MB_OK | MB_ICONINFORMATION,
+            );
+            return false;
+        }
+    }
+    true
+}
+
 fn main() {
     // 提權 helper 模式：執行指定的最佳化操作後即結束，不開 UI。
     let args: Vec<String> = std::env::args().collect();
@@ -224,6 +253,12 @@ fn main() {
                 std::process::exit(1);
             }
         }
+    }
+
+    // 只允許一份在跑：開機啟動後又手動點兩下，會變成兩組匣圖示、兩個背景引擎互搶設定。
+    #[cfg(windows)]
+    if !acquire_single_instance() {
+        return;
     }
 
     application()
@@ -262,49 +297,60 @@ fn main() {
                 cx.activate(true);
             }
 
-            // Bridge：把匣執行緒的命令轉進 GPUI。每 20ms 輪詢一次
-            // （點匣圖示到面板出現的延遲主要就是這個間隔，太長會覺得鈍）。
-            cx.spawn(async move |cx| {
-                loop {
-                    while let Ok(cmd) = cmd_rx.try_recv() {
-                        match cmd {
-                            TrayCommand::Quit => {
-                                let _ = req_tx.send(TrayRequest::Shutdown);
-                                cx.update(|cx| cx.quit());
-                                return;
-                            }
-                            TrayCommand::ToggleFlyout { kind, anchor } => {
-                                let cmd_tx = cmd_tx.clone();
-                                cx.update(|cx| flyout::toggle(cx, &flyouts, kind, anchor, cmd_tx));
-                            }
-                            TrayCommand::ShowWindow => {
-                                let (req_tx, cmd_tx) = (req_tx.clone(), cmd_tx.clone());
-                                cx.update(|cx| {
-                                    flyout::close(cx, &flyouts);
-                                    show_main_window(cx, &main, req_tx, cmd_tx);
-                                });
-                            }
-                            TrayCommand::Refresh => {
-                                with_main(cx, &main, |app| app.refresh());
-                                cx.update(|cx| flyout::refresh(cx, &flyouts));
-                            }
-                            TrayCommand::SettingsChanged => {
-                                with_main(cx, &main, |app| app.reload_settings());
-                            }
-                            TrayCommand::StartupChanged(enabled) => {
-                                with_main(cx, &main, |app| app.set_startup_enabled(enabled));
-                            }
-                            TrayCommand::FeatureStates(states) => {
-                                with_main(cx, &main, |app| app.set_feature_states(states));
-                            }
-                            TrayCommand::Status(message) => {
-                                with_main(cx, &main, |app| app.set_status(message));
-                            }
+            // Bridge：把匣執行緒的命令轉進 GPUI。一條小執行緒阻塞等 std channel，
+            // 收到就轉進 async channel 叫醒 GPUI；以前每 20ms 輪詢一次，程式閒置在系統匣時
+            // 主執行緒每秒也要醒來 50 次（耗電），點圖示還要多等最多 20ms。
+            let (bridge_tx, bridge_rx) = async_channel::unbounded::<TrayCommand>();
+            std::thread::Builder::new()
+                .name("tray-bridge".into())
+                .spawn(move || {
+                    while let Ok(cmd) = cmd_rx.recv() {
+                        if bridge_tx.send_blocking(cmd).is_err() {
+                            break;
                         }
                     }
-                    cx.background_executor()
-                        .timer(Duration::from_millis(20))
-                        .await;
+                })
+                .expect("無法建立 tray-bridge 執行緒");
+            cx.spawn(async move |cx| {
+                while let Ok(cmd) = bridge_rx.recv().await {
+                    match cmd {
+                        TrayCommand::Quit => {
+                            let _ = req_tx.send(TrayRequest::Shutdown);
+                            cx.update(|cx| cx.quit());
+                            return;
+                        }
+                        TrayCommand::ToggleFlyout { kind, anchor } => {
+                            let cmd_tx = cmd_tx.clone();
+                            cx.update(|cx| flyout::toggle(cx, &flyouts, kind, anchor, cmd_tx));
+                        }
+                        TrayCommand::ShowWindow => {
+                            let (req_tx, cmd_tx) = (req_tx.clone(), cmd_tx.clone());
+                            cx.update(|cx| {
+                                flyout::close(cx, &flyouts);
+                                show_main_window(cx, &main, req_tx, cmd_tx);
+                            });
+                        }
+                        TrayCommand::Refresh => {
+                            with_main(cx, &main, |app| app.refresh());
+                            cx.update(|cx| flyout::refresh(cx, &flyouts));
+                        }
+                        TrayCommand::AudioChanged => {
+                            with_main(cx, &main, |app| app.refresh_audio());
+                            cx.update(|cx| flyout::refresh(cx, &flyouts));
+                        }
+                        TrayCommand::SettingsChanged => {
+                            with_main(cx, &main, |app| app.reload_settings());
+                        }
+                        TrayCommand::StartupChanged(enabled) => {
+                            with_main(cx, &main, |app| app.set_startup_enabled(enabled));
+                        }
+                        TrayCommand::FeatureStates(states) => {
+                            with_main(cx, &main, |app| app.set_feature_states(states));
+                        }
+                        TrayCommand::Status(message) => {
+                            with_main(cx, &main, |app| app.set_status(message));
+                        }
+                    }
                 }
             })
             .detach();
