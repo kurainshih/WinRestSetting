@@ -1,6 +1,9 @@
 //! Windows Core Audio 實作（EarTrumpet 風格）。
 
-use super::{AudioController, AudioError, AudioResult, AudioSession, MasterVolume, clamp_volume};
+use super::{
+    AudioController, AudioDevice, AudioError, AudioResult, AudioSession, DeviceKind, MasterVolume,
+    clamp_volume,
+};
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::Path;
@@ -8,9 +11,9 @@ use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
-    AudioSessionStateExpired, IAudioSessionControl, IAudioSessionControl2, IAudioSessionEnumerator,
-    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
-    eConsole, eRender,
+    AudioSessionStateExpired, DEVICE_STATE_ACTIVE, EDataFlow, IAudioSessionControl,
+    IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2, IMMDevice,
+    IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eCapture, eConsole, eRender,
 };
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToString};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, STGM_READ};
@@ -21,17 +24,131 @@ use windows::core::{Interface, PWSTR};
 
 pub struct WindowsAudioController;
 
-fn default_device() -> AudioResult<IMMDevice> {
+fn device_enumerator() -> AudioResult<IMMDeviceEnumerator> {
     crate::com::ensure();
     unsafe {
-        let enumerator: IMMDeviceEnumerator =
-            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-                .map_err(|e| AudioError(format!("建立音訊裝置列舉器失敗：{e}")))?;
-        enumerator
+        CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+            .map_err(|e| AudioError(format!("建立音訊裝置列舉器失敗：{e}")))
+    }
+}
+
+fn default_device() -> AudioResult<IMMDevice> {
+    unsafe {
+        device_enumerator()?
             .GetDefaultAudioEndpoint(eRender, eConsole)
             .map_err(|e| AudioError(format!("取得預設輸出裝置失敗：{e}")))
     }
 }
+
+fn data_flow(kind: DeviceKind) -> EDataFlow {
+    match kind {
+        DeviceKind::Output => eRender,
+        DeviceKind::Input => eCapture,
+    }
+}
+
+fn kind_label(kind: DeviceKind) -> &'static str {
+    match kind {
+        DeviceKind::Output => "輸出",
+        DeviceKind::Input => "輸入",
+    }
+}
+
+/// 端點 id（字串），切換預設裝置時用。
+fn device_id(device: &IMMDevice) -> Option<String> {
+    let id = unsafe { device.GetId() }.ok().map(pwstr_to_string)?;
+    (!id.is_empty()).then_some(id)
+}
+
+/// 目前預設裝置的 id；一個裝置都沒有時 Windows 回 `E_NOTFOUND`，當成 `None`。
+fn default_device_id(enumerator: &IMMDeviceEnumerator, kind: DeviceKind) -> Option<String> {
+    let device = unsafe { enumerator.GetDefaultAudioEndpoint(data_flow(kind), eConsole) }.ok()?;
+    device_id(&device)
+}
+
+// ---------- 切換預設裝置：IPolicyConfig ----------
+//
+// Windows 沒有公開「設定預設音訊裝置」的 API；控制台的音效設定、EarTrumpet、
+// SoundSwitch 都是用 `PolicyConfigClient` 這個 COM 類別的 `IPolicyConfig` 介面。
+// 它從 Windows 7 到 11 都在，我們只呼叫 `SetDefaultEndpoint`，前面的方法只為了
+// 讓 vtable 順序對上（參數型別不影響，因為不會呼叫它們）。
+
+#[allow(non_snake_case)]
+mod policy_config {
+    use windows::Win32::Foundation::PROPERTYKEY;
+    use windows::Win32::Media::Audio::{ERole, eCommunications, eConsole, eMultimedia};
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+    use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, PCWSTR};
+
+    use super::{AudioError, AudioResult};
+
+    /// `CLSID_PolicyConfigClient`
+    const CLSID_POLICY_CONFIG_CLIENT: GUID =
+        GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+
+    #[windows_core::interface("f8679f50-850a-41cf-9c72-430f290290c8")]
+    unsafe trait IPolicyConfig: IUnknown {
+        fn GetMixFormat(&self, device: PCWSTR, format: *mut *mut std::ffi::c_void) -> HRESULT;
+        fn GetDeviceFormat(
+            &self,
+            device: PCWSTR,
+            default: i32,
+            format: *mut *mut std::ffi::c_void,
+        ) -> HRESULT;
+        fn ResetDeviceFormat(&self, device: PCWSTR) -> HRESULT;
+        fn SetDeviceFormat(
+            &self,
+            device: PCWSTR,
+            endpoint_format: *mut std::ffi::c_void,
+            mix_format: *mut std::ffi::c_void,
+        ) -> HRESULT;
+        fn GetProcessingPeriod(
+            &self,
+            device: PCWSTR,
+            default: i32,
+            default_period: *mut i64,
+            minimum_period: *mut i64,
+        ) -> HRESULT;
+        fn SetProcessingPeriod(&self, device: PCWSTR, period: *mut i64) -> HRESULT;
+        fn GetShareMode(&self, device: PCWSTR, mode: *mut std::ffi::c_void) -> HRESULT;
+        fn SetShareMode(&self, device: PCWSTR, mode: *mut std::ffi::c_void) -> HRESULT;
+        fn GetPropertyValue(
+            &self,
+            device: PCWSTR,
+            key: *const PROPERTYKEY,
+            value: *mut std::ffi::c_void,
+        ) -> HRESULT;
+        fn SetPropertyValue(
+            &self,
+            device: PCWSTR,
+            key: *const PROPERTYKEY,
+            value: *mut std::ffi::c_void,
+        ) -> HRESULT;
+        fn SetDefaultEndpoint(&self, device: PCWSTR, role: ERole) -> HRESULT;
+        fn SetEndpointVisibility(&self, device: PCWSTR, visible: i32) -> HRESULT;
+    }
+
+    pub fn set_default_endpoint(id: &str) -> AudioResult<()> {
+        crate::com::ensure();
+        let policy: IPolicyConfig = unsafe {
+            CoCreateInstance(&CLSID_POLICY_CONFIG_CLIENT, None, CLSCTX_ALL)
+                .map_err(|e| AudioError(format!("建立裝置切換元件失敗：{e}")))?
+        };
+        let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
+        // 一般、多媒體、通訊三種用途一起改：Windows 設定「選擇播放聲音的位置」選了
+        // 之後，使用者期待連通訊軟體（Teams、Discord 的「預設」）也跟著換。
+        for role in [eConsole, eMultimedia, eCommunications] {
+            unsafe {
+                policy
+                    .SetDefaultEndpoint(PCWSTR(wide.as_ptr()), role)
+                    .ok()
+                    .map_err(|e| AudioError(format!("切換預設裝置失敗：{e}")))?;
+            }
+        }
+        Ok(())
+    }
+}
+use policy_config::set_default_endpoint;
 
 /// `PKEY_Device_FriendlyName`（例如「喇叭 (Realtek(R) Audio)」）。直接寫常數，
 /// 省得為了一個 key 多開 `Win32_Devices_FunctionDiscovery` feature。
@@ -42,13 +159,18 @@ const PKEY_DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
 
 /// 預設輸出裝置的顯示名稱；讀不到就回傳通用名稱。
 fn device_friendly_name(device: &IMMDevice) -> String {
-    const FALLBACK: &str = "預設輸出裝置";
+    device_friendly_name_or(device, "預設輸出裝置")
+}
+
+/// 裝置的顯示名稱；讀不到就回傳 `fallback`。
+fn device_friendly_name_or(device: &IMMDevice, fallback: &str) -> String {
+    let fallback_name = || fallback.to_string();
     unsafe {
         let Ok(store) = device.OpenPropertyStore(STGM_READ) else {
-            return FALLBACK.to_string();
+            return fallback_name();
         };
         let Ok(mut value) = store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME) else {
-            return FALLBACK.to_string();
+            return fallback_name();
         };
         let mut buf = [0u16; 256];
         let name = match PropVariantToString(&value, &mut buf) {
@@ -60,7 +182,7 @@ fn device_friendly_name(device: &IMMDevice) -> String {
         };
         let _ = PropVariantClear(&mut value);
         if name.trim().is_empty() {
-            FALLBACK.to_string()
+            fallback_name()
         } else {
             name
         }
@@ -342,5 +464,65 @@ impl AudioController for WindowsAudioController {
             return Err(AudioError(format!("讀取工作階段峰值失敗：{e}")));
         }
         Ok(peak.clamp(0.0, 1.0))
+    }
+
+    fn default_device(&self, kind: DeviceKind) -> AudioResult<Option<AudioDevice>> {
+        let enumerator = device_enumerator()?;
+        let Ok(device) = (unsafe { enumerator.GetDefaultAudioEndpoint(data_flow(kind), eConsole) })
+        else {
+            return Ok(None);
+        };
+        let Some(id) = device_id(&device) else {
+            return Ok(None);
+        };
+        Ok(Some(AudioDevice {
+            id,
+            name: device_friendly_name_or(&device, &format!("預設{}裝置", kind_label(kind))),
+            is_default: true,
+        }))
+    }
+
+    fn devices(&self, kind: DeviceKind) -> AudioResult<Vec<AudioDevice>> {
+        let enumerator = device_enumerator()?;
+        let current = default_device_id(&enumerator, kind);
+        let collection = unsafe {
+            enumerator
+                .EnumAudioEndpoints(data_flow(kind), DEVICE_STATE_ACTIVE)
+                .map_err(|e| AudioError(format!("列出{}裝置失敗：{e}", kind_label(kind))))?
+        };
+        let count = unsafe {
+            collection
+                .GetCount()
+                .map_err(|e| AudioError(format!("讀取{}裝置數量失敗：{e}", kind_label(kind))))?
+        };
+        let mut devices = Vec::new();
+        for i in 0..count {
+            let Ok(device) = (unsafe { collection.Item(i) }) else {
+                continue;
+            };
+            let Some(id) = device_id(&device) else {
+                continue;
+            };
+            let name =
+                device_friendly_name_or(&device, &format!("{}裝置 {}", kind_label(kind), i + 1));
+            devices.push(AudioDevice {
+                is_default: current.as_deref() == Some(id.as_str()),
+                id,
+                name,
+            });
+        }
+        super::sort_devices(&mut devices);
+        Ok(devices)
+    }
+
+    fn set_default_device(&self, kind: DeviceKind, id: &str) -> AudioResult<()> {
+        // 只接受目前還啟用中的裝置（選單打開後裝置可能被拔掉）。
+        if !self.devices(kind)?.iter().any(|d| d.id == id) {
+            return Err(AudioError(format!(
+                "這個{}裝置已經不在了，請重新選擇",
+                kind_label(kind)
+            )));
+        }
+        set_default_endpoint(id)
     }
 }
