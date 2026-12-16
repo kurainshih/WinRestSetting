@@ -328,10 +328,13 @@ pub fn parse_dism_features(text: &str) -> std::collections::HashMap<String, bool
         if name.is_empty() || name.starts_with('-') {
             continue;
         }
-        let enabled = if state.eq_ignore_ascii_case("Enabled") || state.contains("已啟用") {
-            Some(true)
-        } else if state.eq_ignore_ascii_case("Disabled") || state.contains("已停用") {
+        // 「Disabled with Payload Removed」「Enable Pending」這類狀態也要認得；
+        // 先看停用（英文 "Disabled" 不含 "Enabled"，但中文「已停用」要先比）。
+        let lower = state.to_ascii_lowercase();
+        let enabled = if lower.starts_with("disable") || state.contains("停用") {
             Some(false)
+        } else if lower.starts_with("enable") || state.contains("啟用") {
+            Some(true)
         } else {
             None
         };
@@ -353,8 +356,8 @@ mod windows_impl {
             .args(args)
             .output()
             .map_err(|e| format!("{program} 執行失敗：{e}"))?;
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = crate::process::decode_output(&output.stdout);
+        let stderr = crate::process::decode_output(&output.stderr);
         if !stdout.trim().is_empty() {
             println!("{}", stdout.trim());
         }
@@ -596,7 +599,7 @@ mod windows_impl {
         else {
             return HashMap::new();
         };
-        let all = parse_dism_features(&String::from_utf8_lossy(&output.stdout));
+        let all = parse_dism_features(&crate::process::decode_output(&output.stdout));
         let mut out = HashMap::new();
         for feature in super::WINDOWS_FEATURES {
             let states: Vec<Option<bool>> = feature
@@ -693,6 +696,7 @@ mod windows_impl {
                 }
                 let system_root =
                     std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+                let mut rename_error = None;
                 for dir in [
                     format!("{system_root}\\SoftwareDistribution"),
                     format!("{system_root}\\System32\\catroot2"),
@@ -701,13 +705,21 @@ mod windows_impl {
                     if std::path::Path::new(&dir).exists() {
                         // 舊備份還在就先刪掉，避免改名失敗。
                         let _ = std::fs::remove_dir_all(&backup);
-                        std::fs::rename(&dir, &backup)
-                            .map_err(|e| format!("改名 {dir} 失敗：{e}"))?;
-                        println!("已把 {dir} 改名為 {backup}");
+                        match std::fs::rename(&dir, &backup) {
+                            Ok(()) => println!("已把 {dir} 改名為 {backup}"),
+                            Err(e) => {
+                                rename_error = Some(format!("改名 {dir} 失敗：{e}"));
+                                break;
+                            }
+                        }
                     }
                 }
+                // 不管改名成不成功，都要把剛才停掉的服務開回來，不然 Windows Update 會一直壞著。
                 for service in ["cryptsvc", "bits", "wuauserv"] {
                     let _ = run_command("net", &["start", service]);
+                }
+                if let Some(e) = rename_error {
+                    return Err(format!("{e}（服務已重新啟動，可以重開機後再試一次）"));
                 }
                 Ok("Windows Update 重設完成（舊快取已改名備份為 .old）。".to_string())
             }
@@ -735,6 +747,19 @@ TFTP | 已停用
         assert_eq!(states.get("TelnetClient"), Some(&false));
         assert_eq!(states.get("Microsoft-Hyper-V-All"), Some(&true));
         assert_eq!(states.get("TFTP"), Some(&false));
+    }
+
+    #[test]
+    fn parse_dism_features_payload_removed_is_disabled() {
+        let text = "\
+Feature Name | State
+------------ | -----
+SMB1Protocol | Disabled with Payload Removed
+NetFx3 | Enable Pending
+";
+        let states = parse_dism_features(text);
+        assert_eq!(states.get("SMB1Protocol"), Some(&false));
+        assert_eq!(states.get("NetFx3"), Some(&true));
     }
 
     #[test]

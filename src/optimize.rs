@@ -56,7 +56,14 @@ pub enum StoredValue {
     Dword(u32),
     Str(String),
     /// 其他型別（例如 REG_BINARY、REG_MULTI_SZ）：狀態判為未知。
+    /// 舊版的備份只記得「是別的型別」，還原時不知道原本的內容，所以不動它。
     Other,
+    /// 備份用：原封不動的型別與內容（REG_EXPAND_SZ、REG_BINARY、REG_QWORD…），
+    /// 還原時照原樣寫回去，不會把 REG_EXPAND_SZ 寫成 REG_SZ、也不會把值刪掉。
+    Raw {
+        vtype: u32,
+        bytes: Vec<u8>,
+    },
 }
 
 /// `RegValue` 是否符合實際讀到的值。
@@ -98,14 +105,25 @@ pub enum BackupEntry {
         delete_path: String,
         existed: bool,
         default_old: Option<String>,
+        /// `create_path` 本身套用前是否存在（v0.13.1 起才記；舊備份是 `None`）。
+        /// `delete_path` 存在但 `create_path` 不存在時（例如 CLSID 機碼在、底下的
+        /// InprocServer32 不在），還原只能刪掉 `create_path`，不能把它建回來。
+        #[serde(default)]
+        create_existed: Option<bool>,
     },
     /// 服務：`old_startup = None` 代表套用前服務不存在。
     Service {
         name: String,
         old_startup: Option<ServiceStartup>,
     },
-    /// 排程工作：`old_enabled` 代表套用前工作是否啟用。
-    Task { path: String, old_enabled: bool },
+    /// 排程工作：`old_enabled` 代表套用前工作是否啟用；`existed = false` 代表
+    /// 套用前這台電腦沒有這個工作（不同版本的 Windows 工作清單不一樣），還原時跳過。
+    Task {
+        path: String,
+        old_enabled: bool,
+        #[serde(default = "default_true")]
+        existed: bool,
+    },
     /// 電源計畫：`old_guid` 代表套用前作用中的電源計畫。
     PowerPlan { old_guid: String },
     /// USB 省電：每台 root hub 套用前的 Enable。
@@ -114,6 +132,13 @@ pub enum BackupEntry {
     },
     /// 保留儲存空間：套用前是否啟用（DISM 設定）。
     ReservedStorage { old_enabled: bool },
+    /// 外部命令改的系統設定（`powercfg /hibernate off`、`netsh ... teredo ...`）：
+    /// 還原時執行的反向命令。套用前就已經是關的，就不會記這一筆。
+    Command { program: String, args: Vec<String> },
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// `revert.json` 的內容：每項設定第一次套用前的舊值。
@@ -129,15 +154,34 @@ pub fn revert_path() -> PathBuf {
     crate::settings::settings_path().with_file_name("revert.json")
 }
 
+/// 讀 revert.json（只用來顯示；讀不懂就當成沒有備份）。要寫回去的地方用 `load_revert_checked`。
 pub fn load_revert() -> RevertStore {
+    load_revert_checked().unwrap_or_default()
+}
+
+/// 讀 revert.json；檔案壞掉或暫時讀不到時回傳錯誤，而不是當成空的——
+/// 否則下一次存檔會把所有項目的舊值備份整個蓋掉，再也還原不了。
+pub fn load_revert_checked() -> Result<RevertStore, String> {
     let path = revert_path();
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return RevertStore {
-            version: 1,
-            items: HashMap::new(),
-        };
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(RevertStore {
+                version: 1,
+                items: HashMap::new(),
+            });
+        }
+        Err(e) => return Err(format!("讀取還原備份 {} 失敗：{e}", path.display())),
     };
-    serde_json::from_str(&text).unwrap_or_default()
+    serde_json::from_str(&text).map_err(|e| {
+        let bad = path.with_extension("json.bad");
+        let _ = std::fs::copy(&path, &bad);
+        format!(
+            "還原備份 {} 讀不懂（{e}），已另存一份到 {}；為了不蓋掉舊值，先不套用新的設定。",
+            path.display(),
+            bad.display()
+        )
+    })
 }
 
 /// 原子寫入 revert.json（先寫暫存檔再改名）。
@@ -732,6 +776,31 @@ pub fn read_value(_hive: Hive, _path: &str, _name: &str) -> Option<StoredValue> 
     None
 }
 
+/// 備份用的讀取：只有 REG_DWORD 與 REG_SZ 用一般型別記，其他型別（包括 REG_EXPAND_SZ）
+/// 連同原始位元組一起記下來，還原時才能一模一樣地寫回去。
+#[cfg(windows)]
+fn read_backup_value(hive: Hive, path: &str, name: &str) -> Option<StoredValue> {
+    use winreg::enums::{REG_DWORD, REG_SZ};
+    let sub = hive_key(hive).open_subkey(path).ok()?;
+    let raw = sub.get_raw_value(name).ok()?;
+    if raw.vtype == REG_DWORD && raw.bytes.len() == 4 {
+        let bytes: [u8; 4] = raw.bytes[0..4].try_into().ok()?;
+        Some(StoredValue::Dword(u32::from_le_bytes(bytes)))
+    } else if raw.vtype == REG_SZ {
+        Some(StoredValue::Str(decode_utf16(&raw.bytes)))
+    } else {
+        Some(StoredValue::Raw {
+            vtype: raw.vtype as u32,
+            bytes: raw.bytes.to_vec(),
+        })
+    }
+}
+
+#[cfg(not(windows))]
+fn read_backup_value(_hive: Hive, _path: &str, _name: &str) -> Option<StoredValue> {
+    None
+}
+
 #[cfg(windows)]
 fn key_exists(hive: Hive, path: &str) -> bool {
     hive_key(hive).open_subkey(path).is_ok()
@@ -897,27 +966,57 @@ pub fn run_ops(ops: &[OptimizeOp]) -> Result<(), String> {
     Ok(())
 }
 
-/// 啟用／停用排程工作（走 `schtasks`，owned 字串路徑）。
+/// 啟用／停用排程工作（Task Scheduler COM 介面）。工作不存在（這版 Windows 沒有）就跳過。
+///
+/// 以前走 `schtasks /Change`，錯誤訊息是主控台字碼頁、而且工作不存在時整項失敗。
 #[cfg(windows)]
 pub fn set_task_enabled(path: &str, enable: bool) -> Result<(), String> {
-    let action = if enable { "/ENABLE" } else { "/DISABLE" };
-    let output = crate::process::command("schtasks")
-        .args(["/Change", "/TN", path, action])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if output.status.success() {
-        // 同步更新快取，避免還原後狀態顯示舊值。
-        if let Ok(mut cache) = TASK_CACHE.lock() {
-            if let Some(map) = cache.as_mut() {
-                map.insert(path.to_string(), enable);
+    use windows::Win32::Foundation::{VARIANT_FALSE, VARIANT_TRUE};
+    let task = match scheduled_task(path) {
+        Ok(Some(task)) => task,
+        Ok(None) => return Ok(()),
+        Err(e) => return Err(format!("排程工作 {path}：{e}")),
+    };
+    unsafe { task.SetEnabled(if enable { VARIANT_TRUE } else { VARIANT_FALSE }) }.map_err(|e| {
+        format!(
+            "排程工作 {path} 無法{}：{e}",
+            if enable { "啟用" } else { "停用" }
+        )
+    })
+}
+
+/// 用 Task Scheduler COM 介面打開一個排程工作；工作（或它的資料夾）不存在回 `Ok(None)`。
+#[cfg(windows)]
+fn scheduled_task(
+    path: &str,
+) -> Result<Option<windows::Win32::System::TaskScheduler::IRegisteredTask>, String> {
+    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    use windows::Win32::System::TaskScheduler::{ITaskService, TaskScheduler};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::core::BSTR;
+
+    crate::com::ensure();
+    unsafe {
+        let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)
+            .map_err(|e| e.to_string())?;
+        let empty = VARIANT::default();
+        service
+            .Connect(&empty, &empty, &empty, &empty)
+            .map_err(|e| e.to_string())?;
+        let root = service
+            .GetFolder(&BSTR::from("\\"))
+            .map_err(|e| e.to_string())?;
+        match root.GetTask(&BSTR::from(path)) {
+            Ok(task) => Ok(Some(task)),
+            Err(e)
+                if e.code() == ERROR_FILE_NOT_FOUND.to_hresult()
+                    || e.code() == ERROR_PATH_NOT_FOUND.to_hresult() =>
+            {
+                Ok(None)
             }
+            Err(e) => Err(e.to_string()),
         }
-        Ok(())
-    } else {
-        Err(format!(
-            "schtasks 失敗：{}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ))
     }
 }
 
@@ -926,20 +1025,78 @@ pub fn set_task_enabled(_path: &str, _enable: bool) -> Result<(), String> {
     Err("最佳化／自訂僅支援 Windows".to_string())
 }
 
-/// 啟用電源計畫（走 `powercfg /setactive`，owned 字串 GUID）。
+/// 啟用電源計畫（電源管理 API，owned 字串 GUID）。
 #[cfg(windows)]
 pub fn activate_power_plan(guid: &str) -> Result<(), String> {
-    let output = crate::process::command("powercfg")
-        .args(["/setactive", guid])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if output.status.success() {
+    use windows::Win32::System::Power::PowerSetActiveScheme;
+    let parsed = parse_guid(guid).ok_or_else(|| format!("無效的電源計畫 GUID：{guid}"))?;
+    let code = unsafe { PowerSetActiveScheme(None, Some(&parsed)) };
+    if code.is_ok() {
         Ok(())
     } else {
-        Err(format!(
-            "powercfg 失敗：{}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ))
+        Err(format!("切換電源計畫失敗（錯誤碼 {}）", code.0))
+    }
+}
+
+/// `8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c`（可有大括號）→ GUID。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse_guid(text: &str) -> Option<windows_core_guid::Guid> {
+    let hex: String = text
+        .trim()
+        .trim_matches(|c| c == '{' || c == '}')
+        .chars()
+        .filter(|c| *c != '-')
+        .collect();
+    if hex.len() != 32 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    u128::from_str_radix(&hex, 16)
+        .ok()
+        .map(windows_core_guid::Guid::from_u128)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn format_guid(guid: &windows_core_guid::Guid) -> String {
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        guid.data1,
+        guid.data2,
+        guid.data3,
+        guid.data4[0],
+        guid.data4[1],
+        guid.data4[2],
+        guid.data4[3],
+        guid.data4[4],
+        guid.data4[5],
+        guid.data4[6],
+        guid.data4[7]
+    )
+}
+
+/// GUID 型別：Windows 用 windows-core 的，其他平台（只有單元測試會用到）自己定義一個同樣欄位的。
+#[cfg(windows)]
+mod windows_core_guid {
+    pub type Guid = windows::core::GUID;
+}
+#[cfg(not(windows))]
+#[allow(dead_code)]
+mod windows_core_guid {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Guid {
+        pub data1: u32,
+        pub data2: u16,
+        pub data3: u16,
+        pub data4: [u8; 8],
+    }
+    impl Guid {
+        pub const fn from_u128(uuid: u128) -> Self {
+            Self {
+                data1: (uuid >> 96) as u32,
+                data2: (uuid >> 80 & 0xffff) as u16,
+                data3: (uuid >> 64 & 0xffff) as u16,
+                data4: (uuid as u64).to_be_bytes(),
+            }
+        }
     }
 }
 
@@ -965,8 +1122,9 @@ pub fn query_service_startup(name: &str) -> Result<Option<ServiceStartup>, Strin
             let svc = match OpenServiceW(scm, &HSTRING::from(name), SERVICE_QUERY_CONFIG) {
                 Ok(svc) => svc,
                 Err(e) => {
-                    // 服務不存在（ERROR_SERVICE_DOES_NOT_EXIST = 1060）。
-                    if e.code().0 == 1060 {
+                    // 服務不存在（ERROR_SERVICE_DOES_NOT_EXIST）。windows-rs 的錯誤碼是
+                    // HRESULT（0x8007041C），不能直接跟 1060 比。
+                    if is_service_missing(&e) {
                         return Ok(None);
                     }
                     return Err(e.to_string());
@@ -1009,81 +1167,23 @@ pub fn query_service_startup(_name: &str) -> Result<Option<ServiceStartup>, Stri
     Ok(None)
 }
 
-/// 查詢排程工作是否啟用；`Ok(None)` 代表工作不存在或查不到。
-/// 以 `schtasks /Query` 的狀態欄位判斷（英文 "Disabled" 或中文 "已停用"）。
-/// 優先查快取（`warm_task_cache` 一次查全部工作，給分頁重新整理用）。
+/// 查詢排程工作是否啟用；`Ok(None)` 代表工作不存在或沒有權限讀。
+///
+/// 以前解析 `schtasks /Query` 的文字，只認英文欄位名稱（`TaskName:`、`Status:`），
+/// 輸出又是主控台字碼頁：中文 Windows 上一律查不到，每個排程類項目都顯示「未知」，
+/// 提權執行時備份也一律記成「原本啟用」。改用 COM 介面直接讀 `Enabled`，跟語系無關。
 #[cfg(windows)]
 pub fn query_task_enabled(path: &str) -> Result<Option<bool>, String> {
-    if let Ok(cache) = TASK_CACHE.lock() {
-        if let Some(map) = cache.as_ref() {
-            return Ok(map.get(path).copied());
-        }
-    }
-    let output = crate::process::command("schtasks")
-        .args(["/Query", "/TN", path, "/FO", "LIST"])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !output.status.success() {
-        return Ok(None);
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    if text.contains("Disabled") || text.contains("已停用") {
-        Ok(Some(false))
-    } else if text.contains("Ready")
-        || text.contains("就緒")
-        || text.contains("Running")
-        || text.contains("執行中")
-    {
-        Ok(Some(true))
-    } else {
-        Ok(None)
+    match scheduled_task(path) {
+        Ok(Some(task)) => Ok(unsafe { task.Enabled() }.ok().map(|v| v.as_bool())),
+        Ok(None) => Ok(None),
+        // 一般權限讀不到部分系統工作（拒絕存取）：當成查不到。
+        Err(_) => Ok(None),
     }
 }
 
-/// 排程工作狀態快取：一次 `schtasks /Query` 查全部工作，
-/// 避免重新整理時每個工作各 spawn 一次（十幾個工作會花數秒）。
-/// 只在 Windows 用（Linux 的 run_op 是 stub，不走這裡）。
-#[allow(dead_code)]
-static TASK_CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, bool>>> =
-    std::sync::Mutex::new(None);
-
-/// 預熱排程工作狀態快取（失敗就留空，快取缺失時改走單一查詢）。
-#[cfg(windows)]
-pub fn warm_task_cache() {
-    let map = query_all_task_states().unwrap_or_default();
-    if let Ok(mut cache) = TASK_CACHE.lock() {
-        *cache = Some(map);
-    }
-}
-
-#[cfg(not(windows))]
+/// 以前用來一次查全部排程工作；COM 介面每個工作只要幾毫秒，不需要快取了。
 pub fn warm_task_cache() {}
-
-#[cfg(windows)]
-fn query_all_task_states() -> Result<std::collections::HashMap<String, bool>, String> {
-    let output = crate::process::command("schtasks")
-        .args(["/Query", "/FO", "LIST"])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !output.status.success() {
-        return Ok(std::collections::HashMap::new());
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let mut map = std::collections::HashMap::new();
-    let mut current: Option<String> = None;
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("TaskName:") {
-            current = Some(rest.trim().to_string());
-        } else if let Some(rest) = line.strip_prefix("Status:") {
-            if let Some(name) = current.take() {
-                let enabled = !(rest.contains("Disabled") || rest.contains("已停用"));
-                map.insert(name, enabled);
-            }
-        }
-    }
-    Ok(map)
-}
 
 #[cfg(not(windows))]
 pub fn query_task_enabled(_path: &str) -> Result<Option<bool>, String> {
@@ -1091,18 +1191,103 @@ pub fn query_task_enabled(_path: &str) -> Result<Option<bool>, String> {
 }
 
 /// 查詢作用中的電源計畫，回傳 (GUID, 名稱)；查不到回 `None`。
+///
+/// 用電源管理 API，不解析 `powercfg` 的文字：`powercfg` 的輸出是主控台字碼頁，
+/// 英文 Windows 上中文的計畫名稱會變成問號，「WinRestSetting 高效能」永遠比對不到。
 #[cfg(windows)]
 pub fn query_active_power_plan() -> Result<Option<(String, String)>, String> {
-    let output = crate::process::command("powercfg")
-        .args(["/getactivescheme"])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !output.status.success() {
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
+    use windows::Win32::System::Power::PowerGetActiveScheme;
+    let mut active: *mut windows::core::GUID = std::ptr::null_mut();
+    let code = unsafe { PowerGetActiveScheme(None, &mut active) };
+    if code.is_err() || active.is_null() {
         return Ok(None);
     }
-    let text = String::from_utf8_lossy(&output.stdout);
-    Ok(parse_power_scheme(&text))
+    let guid = unsafe { *active };
+    unsafe {
+        let _ = LocalFree(Some(HLOCAL(active as *mut _)));
+    }
+    Ok(Some((format_guid(&guid), power_plan_name(&guid))))
 }
+
+/// 電源計畫的顯示名稱（讀不到回空字串）。
+#[cfg(windows)]
+fn power_plan_name(guid: &windows::core::GUID) -> String {
+    use windows::Win32::System::Power::PowerReadFriendlyName;
+    let mut size: u32 = 0;
+    unsafe {
+        let _ = PowerReadFriendlyName(None, Some(guid), None, None, None, &mut size);
+    }
+    if size == 0 {
+        return String::new();
+    }
+    let mut buffer = vec![0u8; size as usize];
+    let code = unsafe {
+        PowerReadFriendlyName(
+            None,
+            Some(guid),
+            None,
+            None,
+            Some(buffer.as_mut_ptr()),
+            &mut size,
+        )
+    };
+    if code.is_err() {
+        return String::new();
+    }
+    let units: Vec<u16> = buffer
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .take_while(|&u| u != 0)
+        .collect();
+    String::from_utf16_lossy(&units)
+}
+
+/// 列出所有電源計畫的 GUID。
+#[cfg(windows)]
+fn power_plans() -> Vec<windows::core::GUID> {
+    use windows::Win32::System::Power::{ACCESS_SCHEME, PowerEnumerate};
+    let mut plans = Vec::new();
+    for index in 0..64u32 {
+        let mut guid = windows::core::GUID::zeroed();
+        let mut size = std::mem::size_of::<windows::core::GUID>() as u32;
+        let code = unsafe {
+            PowerEnumerate(
+                None,
+                None,
+                None,
+                ACCESS_SCHEME,
+                index,
+                Some(&mut guid as *mut windows::core::GUID as *mut u8),
+                &mut size,
+            )
+        };
+        if code.is_err() {
+            break;
+        }
+        plans.push(guid);
+    }
+    plans
+}
+
+/// 我們建立過的「WinRestSetting 高效能」計畫（不在使用中的才刪）。
+#[cfg(windows)]
+fn remove_installed_power_plans() {
+    use windows::Win32::System::Power::PowerDeleteScheme;
+    let active = query_active_power_plan().ok().flatten().map(|(g, _)| g);
+    for guid in power_plans() {
+        if power_plan_name(&guid) == POWER_PLAN_NAME
+            && active.as_deref() != Some(format_guid(&guid).as_str())
+        {
+            unsafe {
+                let _ = PowerDeleteScheme(None, &guid);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn remove_installed_power_plans() {}
 
 #[cfg(not(windows))]
 pub fn query_active_power_plan() -> Result<Option<(String, String)>, String> {
@@ -1145,8 +1330,13 @@ fn set_service_startup(name: &str, startup: ServiceStartup) -> Result<(), String
         let scm = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT)
             .map_err(|e| e.to_string())?;
         let result = (|| {
-            let svc = OpenServiceW(scm, &HSTRING::from(name), SERVICE_CHANGE_CONFIG)
-                .map_err(|e| e.to_string())?;
+            let svc = match OpenServiceW(scm, &HSTRING::from(name), SERVICE_CHANGE_CONFIG) {
+                Ok(svc) => svc,
+                // 這版 Windows 沒有這個服務（例如家用版沒有 AppVClient、新版拿掉了 DcpSvc）：
+                // 沒東西可改，跳過，不要讓整個項目在中途停下來。
+                Err(e) if is_service_missing(&e) => return Ok(()),
+                Err(e) => return Err(e.to_string()),
+            };
             let start_type = match startup {
                 ServiceStartup::Automatic => SERVICE_AUTO_START,
                 ServiceStartup::Manual => SERVICE_DEMAND_START,
@@ -1171,6 +1361,12 @@ fn set_service_startup(name: &str, startup: ServiceStartup) -> Result<(), String
         let _ = CloseServiceHandle(scm);
         result
     }
+}
+
+#[cfg(windows)]
+fn is_service_missing(error: &windows::core::Error) -> bool {
+    use windows::Win32::Foundation::ERROR_SERVICE_DOES_NOT_EXIST;
+    error.code() == ERROR_SERVICE_DOES_NOT_EXIST.to_hresult()
 }
 
 #[cfg(not(windows))]
@@ -1258,7 +1454,7 @@ fn backup_entries(item: &CustomizeItem) -> Vec<BackupEntry> {
                         hive: t.hive,
                         path: t.path.to_string(),
                         name: t.name.to_string(),
-                        old: read_value(t.hive, t.path, t.name),
+                        old: read_backup_value(t.hive, t.path, t.name),
                     });
                 }
             }
@@ -1268,7 +1464,7 @@ fn backup_entries(item: &CustomizeItem) -> Vec<BackupEntry> {
                         hive: b.hive,
                         path: b.path.to_string(),
                         name: b.name.to_string(),
-                        old: read_value(b.hive, b.path, b.name),
+                        old: read_backup_value(b.hive, b.path, b.name),
                     });
                 }
             }
@@ -1295,6 +1491,7 @@ fn backup_entries(item: &CustomizeItem) -> Vec<BackupEntry> {
                     delete_path: delete_path.to_string(),
                     existed,
                     default_old,
+                    create_existed: Some(key_exists_checked(hive, create_path)),
                 });
             }
         }
@@ -1305,7 +1502,7 @@ fn backup_entries(item: &CustomizeItem) -> Vec<BackupEntry> {
                     hive: w.hive,
                     path: w.path.to_string(),
                     name: w.name.to_string(),
-                    old: read_value(w.hive, w.path, w.name),
+                    old: read_backup_value(w.hive, w.path, w.name),
                 });
             }
         }
@@ -1315,7 +1512,7 @@ fn backup_entries(item: &CustomizeItem) -> Vec<BackupEntry> {
 
 /// 第一次套用前備份舊值（已有備份就不覆蓋）。
 fn ensure_backup(item: &CustomizeItem) -> Result<(), String> {
-    let mut store = load_revert();
+    let mut store = load_revert_checked()?;
     if store.items.contains_key(item.id) {
         return Ok(());
     }
@@ -1430,81 +1627,197 @@ pub fn apply_choice(id: &str, index: usize) -> Result<String, String> {
 /// 還原一個項目的備份（回到第一次套用前的舊值）。
 pub fn revert_customize(id: &str) -> Result<String, String> {
     let item = item_by_id(id).ok_or_else(|| format!("找不到設定：{id}"))?;
-    let mut store = load_revert();
+    revert_item(id, item.name)
+}
+
+/// 還原一個項目：每一筆都試，失敗的那幾筆留在 revert.json 裡，下次還能再還原。
+fn revert_item(id: &str, name: &str) -> Result<String, String> {
+    let mut store = load_revert_checked()?;
     let Some(entries) = store.items.remove(id) else {
-        return Err(format!("「{}」沒有備份可還原", item.name));
+        return Err(format!("「{name}」沒有備份可還原"));
     };
-    restore_entries(&entries)?;
+    let (failed, errors) = restore_entries(&entries);
+    if !failed.is_empty() {
+        store.items.insert(id.to_string(), failed);
+    }
     save_revert(&store).map_err(|e| e.to_string())?;
     broadcast_setting_change();
-    Ok(format!("已還原「{}」", item.name))
+    if errors.is_empty() {
+        Ok(format!("已還原「{name}」"))
+    } else {
+        Err(format!(
+            "「{name}」有 {} 筆沒有還原成功（下次還可以再試）：{}",
+            errors.len(),
+            errors.join("；")
+        ))
+    }
 }
 
-/// 還原全部有備份的項目（自訂＋最佳化共用同一個 revert.json），回傳項數。
+/// 還原全部有備份的項目（自訂＋最佳化共用同一個 revert.json），回傳成功還原的項數。
+/// 某一項失敗不會中斷其他項；失敗的部分留在 revert.json 裡。
 pub fn revert_all_items() -> Result<usize, String> {
-    let mut store = load_revert();
-    let ids: Vec<String> = store.items.keys().cloned().collect();
+    let mut store = load_revert_checked()?;
+    let mut ids: Vec<String> = store.items.keys().cloned().collect();
+    // 固定順序：同一個登錄值被兩個項目改過時，每次還原的結果一樣。
+    ids.sort();
     let mut count = 0;
+    let mut errors = Vec::new();
     for id in ids {
-        if let Some(entries) = store.items.remove(&id) {
-            restore_entries(&entries)?;
+        let Some(entries) = store.items.remove(&id) else {
+            continue;
+        };
+        let (failed, item_errors) = restore_entries(&entries);
+        if failed.is_empty() {
             count += 1;
+        } else {
+            store.items.insert(id.clone(), failed);
+            errors.push(format!("{id}：{}", item_errors.join("；")));
         }
     }
     save_revert(&store).map_err(|e| e.to_string())?;
     broadcast_setting_change();
-    Ok(count)
+    if errors.is_empty() {
+        Ok(count)
+    } else {
+        Err(format!(
+            "已還原 {count} 項，{} 項沒有完全還原（下次還可以再試）：{}",
+            errors.len(),
+            errors.join("｜")
+        ))
+    }
 }
 
-fn restore_entries(entries: &[BackupEntry]) -> Result<(), String> {
-    for entry in entries {
-        match entry {
-            BackupEntry::Value {
-                hive,
-                path,
-                name,
-                old,
-            } => restore_value(*hive, path, name, old)?,
-            BackupEntry::Key {
-                hive,
-                create_path,
-                delete_path,
-                existed,
-                default_old,
-            } => {
-                if *existed {
-                    restore_key_with_default(
-                        *hive,
-                        create_path,
-                        default_old.as_deref().unwrap_or(""),
-                    )?;
-                } else {
-                    delete_key_tree_owned(*hive, delete_path)?;
-                }
-            }
-            BackupEntry::Service { name, old_startup } => {
-                if let Some(startup) = old_startup {
-                    set_service_startup(name, *startup)?;
-                }
-            }
-            BackupEntry::Task { path, old_enabled } => {
-                set_task_enabled(path, *old_enabled)?;
-            }
-            BackupEntry::PowerPlan { old_guid } => {
-                activate_power_plan(old_guid)?;
-            }
-            BackupEntry::UsbPower { states } => {
-                let (_changed, failed) = crate::usbpower::restore(states);
-                if !failed.is_empty() {
-                    return Err(format!("USB 省電還原失敗：{}", failed.join("、")));
-                }
-            }
-            BackupEntry::ReservedStorage { old_enabled } => {
-                set_reserved_storage(*old_enabled)?;
-            }
+/// 有沒有備份要用管理員權限才能還原（HKLM、服務、排程、電源計畫…）。
+pub fn revert_all_needs_elevation() -> bool {
+    let Ok(store) = load_revert_checked() else {
+        return false;
+    };
+    store.items.values().flatten().any(|entry| match entry {
+        BackupEntry::Value { hive, .. } | BackupEntry::Key { hive, .. } => *hive != Hive::Hkcu,
+        _ => true,
+    })
+}
+
+/// 這個項目有沒有還原備份（狀態判斷不出來時，用來決定按一下是「套用」還是「還原」）。
+pub fn has_backup(id: &str) -> bool {
+    load_revert().items.contains_key(id)
+}
+
+/// 逐筆還原；回傳（還原失敗的那幾筆, 錯誤訊息）。
+fn restore_entries(entries: &[BackupEntry]) -> (Vec<BackupEntry>, Vec<String>) {
+    let mut failed = Vec::new();
+    let mut errors = Vec::new();
+    // 反過來還原：同一個目標在一個項目裡出現兩次時，最後留下的是最早的舊值。
+    for entry in entries.iter().rev() {
+        if let Err(e) = restore_entry(entry) {
+            failed.push(entry.clone());
+            errors.push(e);
         }
     }
-    Ok(())
+    failed.reverse();
+    errors.reverse();
+    (failed, errors)
+}
+
+fn restore_entry(entry: &BackupEntry) -> Result<(), String> {
+    match entry {
+        BackupEntry::Value {
+            hive,
+            path,
+            name,
+            old,
+        } => restore_value(*hive, path, name, old),
+        BackupEntry::Key {
+            hive,
+            create_path,
+            delete_path,
+            existed,
+            default_old,
+            create_existed,
+        } => match create_existed {
+            // 新版備份：分得出 create_path 與 delete_path 各自原本在不在。
+            Some(true) => restore_key_with_default(*hive, create_path, default_old.as_deref()),
+            Some(false) if *existed => delete_key_tree_owned(*hive, create_path),
+            Some(false) => delete_key_tree_owned(*hive, delete_path),
+            // 舊版備份：照原本的做法。
+            None if *existed => restore_key_with_default(
+                *hive,
+                create_path,
+                Some(default_old.as_deref().unwrap_or("")),
+            ),
+            None => delete_key_tree_owned(*hive, delete_path),
+        },
+        BackupEntry::Service { name, old_startup } => match old_startup {
+            Some(startup) => set_service_startup(name, *startup),
+            None => Ok(()),
+        },
+        BackupEntry::Task {
+            path,
+            old_enabled,
+            existed,
+        } => {
+            if *existed {
+                set_task_enabled(path, *old_enabled)
+            } else {
+                Ok(())
+            }
+        }
+        BackupEntry::PowerPlan { old_guid } => {
+            activate_power_plan(old_guid)?;
+            // 我們建立的「WinRestSetting 高效能」已經沒在用了，順手刪掉，免得每套用一次
+            // 電源選項裡就多一個。
+            remove_installed_power_plans();
+            Ok(())
+        }
+        BackupEntry::UsbPower { states } => {
+            let (_changed, failed) = crate::usbpower::restore(states);
+            if failed.is_empty() {
+                Ok(())
+            } else {
+                Err(format!("USB 省電還原失敗：{}", failed.join("、")))
+            }
+        }
+        BackupEntry::ReservedStorage { old_enabled } => set_reserved_storage(*old_enabled),
+        BackupEntry::Command { program, args } => run_restore_command(program, args),
+    }
+}
+
+/// 還原時允許執行的指令：只有 `shell_backup` 會產生的這幾個。
+/// revert.json 放在使用者資料夾、一般權限就改得到，而「還原全部」可能以系統管理員執行，
+/// 所以不照檔案內容執行任意指令。
+fn is_allowed_restore_command(program: &str, args: &[String]) -> bool {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    matches!(
+        (program, args.as_slice()),
+        ("powercfg", ["/hibernate", "on"])
+            | ("netsh", ["interface", "teredo", "set", "state", "default"])
+    )
+}
+
+#[cfg(windows)]
+fn run_restore_command(program: &str, args: &[String]) -> Result<(), String> {
+    if !is_allowed_restore_command(program, args) {
+        return Err(format!("備份裡有不認得的還原指令：{program}"));
+    }
+    let output = crate::process::command(program)
+        .args(args)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{program} {} 失敗：{}",
+            args.join(" "),
+            crate::process::decode_output(&output.stdout).trim()
+        ))
+    }
+}
+
+#[cfg(not(windows))]
+fn run_restore_command(program: &str, args: &[String]) -> Result<(), String> {
+    let _ = is_allowed_restore_command(program, args);
+    Err("最佳化／自訂僅支援 Windows".to_string())
 }
 
 /// 還原一筆登錄值（owned 字串路徑，`old = None` 代表刪掉該值）。
@@ -1523,7 +1836,24 @@ fn restore_value(
             sub.set_value(name, v).map_err(|e| e.to_string())
         }
         Some(StoredValue::Str(s)) => restore_string_value(hive, path, name, s),
-        Some(StoredValue::Other) | None => {
+        Some(StoredValue::Raw { vtype, bytes }) => {
+            let vtype = reg_type_from_u32(*vtype)
+                .ok_or_else(|| format!("無法還原 {path}\\{name}：不認得的登錄型別 {vtype}"))?;
+            let (sub, _) = hive_key(hive)
+                .create_subkey(path)
+                .map_err(|e| e.to_string())?;
+            sub.set_raw_value(
+                name,
+                &winreg::RegValue {
+                    bytes: std::borrow::Cow::Borrowed(bytes.as_slice()),
+                    vtype,
+                },
+            )
+            .map_err(|e| e.to_string())
+        }
+        // 舊版備份只記得「原本是別的型別」，不知道內容：保持現狀，不要把值刪掉。
+        Some(StoredValue::Other) => Ok(()),
+        None => {
             if let Ok(sub) = hive_key(hive).open_subkey(path) {
                 match sub.delete_value(name) {
                     Ok(()) => Ok(()),
@@ -1535,6 +1865,28 @@ fn restore_value(
             }
         }
     }
+}
+
+/// `REG_*` 數值換回 winreg 的型別列舉。
+#[cfg(windows)]
+fn reg_type_from_u32(value: u32) -> Option<winreg::enums::RegType> {
+    use winreg::enums::*;
+    [
+        REG_NONE,
+        REG_SZ,
+        REG_EXPAND_SZ,
+        REG_BINARY,
+        REG_DWORD,
+        REG_DWORD_BIG_ENDIAN,
+        REG_LINK,
+        REG_MULTI_SZ,
+        REG_RESOURCE_LIST,
+        REG_FULL_RESOURCE_DESCRIPTOR,
+        REG_RESOURCE_REQUIREMENTS_LIST,
+        REG_QWORD,
+    ]
+    .into_iter()
+    .find(|t| t.clone() as u32 == value)
 }
 
 #[cfg(not(windows))]
@@ -1570,13 +1922,34 @@ fn delete_key_tree_owned(_hive: Hive, _path: &str) -> Result<(), String> {
     Err("最佳化／自訂僅支援 Windows".to_string())
 }
 
+/// 把機碼建回來；`default_value = None` 代表原本沒有預設值（建好後把預設值刪掉）。
 #[cfg(windows)]
-fn restore_key_with_default(hive: Hive, path: &str, default_value: &str) -> Result<(), String> {
-    create_key_with_default(hive, path, default_value)
+fn restore_key_with_default(
+    hive: Hive,
+    path: &str,
+    default_value: Option<&str>,
+) -> Result<(), String> {
+    match default_value {
+        Some(value) => create_key_with_default(hive, path, value),
+        None => {
+            let (sub, _) = hive_key(hive)
+                .create_subkey(path)
+                .map_err(|e| e.to_string())?;
+            match sub.delete_value("") {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e.to_string()),
+            }
+        }
+    }
 }
 
 #[cfg(not(windows))]
-fn restore_key_with_default(_hive: Hive, _path: &str, _default_value: &str) -> Result<(), String> {
+fn restore_key_with_default(
+    _hive: Hive,
+    _path: &str,
+    _default_value: Option<&str>,
+) -> Result<(), String> {
     Err("最佳化／自訂僅支援 Windows".to_string())
 }
 
@@ -1972,7 +2345,23 @@ fn op_check(op: &OptimizeOp) -> Option<bool> {
             let current = read_value(w.hive, w.path, w.name);
             Some(value_matches(w.value, &current))
         }
-        OptimizeOp::RegistryOwned { .. } => None,
+        OptimizeOp::RegistryOwned {
+            hive,
+            path,
+            name,
+            value,
+        } => {
+            let current = read_value(*hive, path, name);
+            Some(match value {
+                OwnedRegValue::Dword(v) => {
+                    matches!(current, Some(StoredValue::Dword(w)) if w == *v)
+                }
+                OwnedRegValue::Str(s) => {
+                    matches!(&current, Some(StoredValue::Str(t)) if t == s)
+                }
+                OwnedRegValue::Absent => current.is_none(),
+            })
+        }
         OptimizeOp::RegistryKeyCreate { hive, path, .. } => Some(key_exists_checked(*hive, path)),
         OptimizeOp::RegistryKeyDelete { hive, path } => Some(!key_exists_checked(*hive, path)),
         OptimizeOp::Service { name, startup } => match query_service_startup(name) {
@@ -2217,43 +2606,41 @@ pub fn apply_optimize_off(id: &str) -> Result<String, String> {
 /// 還原一個最佳化項目的備份。
 pub fn revert_optimize(id: &str) -> Result<String, String> {
     let item = optimize_item_by_id(id).ok_or_else(|| format!("找不到最佳化項目：{id}"))?;
-    let mut store = load_revert();
-    let Some(entries) = store.items.remove(id) else {
-        return Err(format!("「{}」沒有備份可還原", item.name));
-    };
-    restore_entries(&entries)?;
-    save_revert(&store).map_err(|e| e.to_string())?;
-    broadcast_setting_change();
-    Ok(format!("已還原「{}」", item.name))
+    revert_item(id, item.name)
 }
 
 /// 安裝高效能電源計畫：複製內建高效能計畫、改名、啟用。
-/// 回傳新計畫的 GUID（寫入時不需要，狀態靠名稱判斷）。
+/// 已經有一份（之前裝過）就直接啟用那一份，不要每按一次就多複製一份。
 #[cfg(windows)]
 fn install_power_plan() -> Result<(), String> {
-    let output = crate::process::command("powercfg")
-        .args(["/duplicatescheme", HIGH_PERFORMANCE_GUID])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !output.status.success() {
-        return Err(format!(
-            "powercfg 複製電源計畫失敗：{}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
+    use windows::Win32::System::Power::{PowerDuplicateScheme, PowerWriteFriendlyName};
+    if let Some(existing) = power_plans()
+        .into_iter()
+        .find(|guid| power_plan_name(guid) == POWER_PLAN_NAME)
+    {
+        return activate_power_plan(&format_guid(&existing));
     }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let (guid, _) = parse_power_scheme(&text).ok_or("解析新電源計畫 GUID 失敗")?;
-    let output = crate::process::command("powercfg")
-        .args(["/changename", &guid, POWER_PLAN_NAME])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !output.status.success() {
-        return Err(format!(
-            "powercfg 命名電源計畫失敗：{}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
+    let source = parse_guid(HIGH_PERFORMANCE_GUID).ok_or("內建高效能計畫 GUID 無效")?;
+    let mut created: *mut windows::core::GUID = std::ptr::null_mut();
+    let code = unsafe { PowerDuplicateScheme(None, &source, &mut created) };
+    if code.is_err() || created.is_null() {
+        return Err(format!("複製電源計畫失敗（錯誤碼 {}）", code.0));
     }
-    activate_power_plan(&guid)
+    let guid = unsafe { *created };
+    unsafe {
+        let _ = LocalFree(Some(HLOCAL(created as *mut _)));
+    }
+    let name: Vec<u8> = POWER_PLAN_NAME
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .flat_map(|u| u.to_le_bytes())
+        .collect();
+    let code = unsafe { PowerWriteFriendlyName(None, &guid, None, None, &name) };
+    if code.is_err() {
+        return Err(format!("命名電源計畫失敗（錯誤碼 {}）", code.0));
+    }
+    activate_power_plan(&format_guid(&guid))
 }
 
 #[cfg(not(windows))]
@@ -2292,7 +2679,7 @@ fn query_reserved_storage_enabled() -> Option<bool> {
     if !output.status.success() {
         return None;
     }
-    parse_reserved_storage_state(&String::from_utf8_lossy(&output.stdout))
+    parse_reserved_storage_state(&crate::process::decode_output(&output.stdout))
 }
 
 #[cfg(not(windows))]
@@ -2317,7 +2704,7 @@ fn set_reserved_storage(enabled: bool) -> Result<(), String> {
     } else {
         Err(format!(
             "DISM 設定保留儲存空間失敗：{}",
-            String::from_utf8_lossy(&output.stdout).trim()
+            crate::process::decode_output(&output.stdout).trim()
         ))
     }
 }
@@ -2329,7 +2716,7 @@ fn set_reserved_storage(_enabled: bool) -> Result<(), String> {
 
 /// 收集一個最佳化項目第一次套用前的備份。
 fn ensure_backup_optimize(item: &OptimizeItem) -> Result<(), String> {
-    let mut store = load_revert();
+    let mut store = load_revert_checked()?;
     if store.items.contains_key(item.id) {
         return Ok(());
     }
@@ -2368,7 +2755,7 @@ fn ensure_backup_optimize(item: &OptimizeItem) -> Result<(), String> {
                                 hive: *hive,
                                 path: path.clone(),
                                 name: name.clone(),
-                                old: read_value(*hive, path, name),
+                                old: read_backup_value(*hive, path, name),
                             });
                         }
                     }
@@ -2388,7 +2775,7 @@ fn collect_ops_backup(ops: &[OptimizeOp], entries: &mut Vec<BackupEntry>) {
                 hive: w.hive,
                 path: w.path.to_string(),
                 name: w.name.to_string(),
-                old: read_value(w.hive, w.path, w.name),
+                old: read_backup_value(w.hive, w.path, w.name),
             }),
             OptimizeOp::RegistryOwned {
                 hive, path, name, ..
@@ -2396,7 +2783,7 @@ fn collect_ops_backup(ops: &[OptimizeOp], entries: &mut Vec<BackupEntry>) {
                 hive: *hive,
                 path: path.clone(),
                 name: name.clone(),
-                old: read_value(*hive, path, name),
+                old: read_backup_value(*hive, path, name),
             }),
             OptimizeOp::RegistryKeyCreate { hive, path, .. } => {
                 entries.push(BackupEntry::Key {
@@ -2411,6 +2798,7 @@ fn collect_ops_backup(ops: &[OptimizeOp], entries: &mut Vec<BackupEntry>) {
                         existed
                     },
                     default_old: None,
+                    create_existed: None,
                 });
             }
             OptimizeOp::RegistryKeyDelete { hive, path } => {
@@ -2426,6 +2814,7 @@ fn collect_ops_backup(ops: &[OptimizeOp], entries: &mut Vec<BackupEntry>) {
                         existed
                     },
                     default_old: None,
+                    create_existed: None,
                 });
             }
             OptimizeOp::Service { name, .. } => {
@@ -2436,10 +2825,13 @@ fn collect_ops_backup(ops: &[OptimizeOp], entries: &mut Vec<BackupEntry>) {
                 });
             }
             OptimizeOp::ScheduledTask { path, .. } => {
-                let old_enabled = query_task_enabled(path).ok().flatten().unwrap_or(true);
+                // 查不到（這版 Windows 沒有這個工作）就記成不存在，還原時跳過；
+                // 以前一律當成「原本啟用」，還原時去改一個不存在的工作就整項還原失敗。
+                let current = query_task_enabled(path).ok().flatten();
                 entries.push(BackupEntry::Task {
                     path: path.to_string(),
-                    old_enabled,
+                    old_enabled: current.unwrap_or(true),
+                    existed: current.is_some(),
                 });
             }
             OptimizeOp::PowerPlan { .. } => {
@@ -2447,8 +2839,32 @@ fn collect_ops_backup(ops: &[OptimizeOp], entries: &mut Vec<BackupEntry>) {
                     entries.push(BackupEntry::PowerPlan { old_guid: guid });
                 }
             }
-            OptimizeOp::Shell { .. } | OptimizeOp::UsbPower { .. } => {}
+            OptimizeOp::Shell { program, args } => {
+                if let Some(entry) = shell_backup(program, args) {
+                    entries.push(entry);
+                }
+            }
+            OptimizeOp::UsbPower { .. } => {}
         }
+    }
+}
+
+/// 外部命令改的設定：記下套用前的狀態對應的反向命令。
+fn shell_backup(program: &str, args: &[&str]) -> Option<BackupEntry> {
+    let command = |args: &[&str]| BackupEntry::Command {
+        program: program.to_string(),
+        args: args.iter().map(|a| a.to_string()).collect(),
+    };
+    match (program, args) {
+        // 套用前休眠是開的（有 hiberfil.sys）才需要還原時打開。
+        ("powercfg", ["/hibernate", "off"]) => {
+            hiberfile_exists().then(|| command(&["/hibernate", "on"]))
+        }
+        // Teredo 的狀態輸出是本地化的，不好判斷原本的值：還原成 Windows 預設值。
+        ("netsh", ["interface", "teredo", "set", "state", "disabled"]) => {
+            Some(command(&["interface", "teredo", "set", "state", "default"]))
+        }
+        _ => None,
     }
 }
 
@@ -2459,6 +2875,57 @@ fn collect_ops_backup(ops: &[OptimizeOp], entries: &mut Vec<BackupEntry>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restore_commands_are_whitelisted() {
+        for (program, args) in [
+            ("powercfg", &["/hibernate", "off"][..]),
+            (
+                "netsh",
+                &["interface", "teredo", "set", "state", "disabled"][..],
+            ),
+        ] {
+            let args: Vec<&str> = args.to_vec();
+            if let Some(BackupEntry::Command { program, args }) = shell_backup(program, &args) {
+                assert!(is_allowed_restore_command(&program, &args));
+            }
+        }
+        assert!(!is_allowed_restore_command("cmd", &["/c".to_string()]));
+    }
+
+    #[test]
+    fn guid_round_trip() {
+        let text = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+        let guid = parse_guid(&format!("{{{}}}", text.to_uppercase())).unwrap();
+        assert_eq!(format_guid(&guid), text);
+        assert!(parse_guid("not-a-guid").is_none());
+    }
+
+    #[test]
+    fn old_revert_store_still_loads() {
+        // v0.13.0 寫的 revert.json：Task 沒有 existed、Key 沒有 create_existed。
+        let json = r#"{"version":1,"items":{
+            "a":[{"kind":"Task","path":"\\Microsoft\\X","old_enabled":true}],
+            "b":[{"kind":"Key","hive":"Hkcu","create_path":"A\\B","delete_path":"A",
+                  "existed":false,"default_old":null}]
+        }}"#;
+        let store: RevertStore = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            store.items["a"],
+            vec![BackupEntry::Task {
+                path: "\\Microsoft\\X".to_string(),
+                old_enabled: true,
+                existed: true,
+            }]
+        );
+        assert!(matches!(
+            &store.items["b"][0],
+            BackupEntry::Key {
+                create_existed: None,
+                ..
+            }
+        ));
+    }
 
     /// 測試用快照的一筆：((hive, path, name), 讀到的值)。
     type SnapEntry<'a> = ((Hive, &'a str, &'a str), Option<StoredValue>);
@@ -2704,6 +3171,7 @@ mod tests {
                 delete_path: "SOFTWARE\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}".to_string(),
                 existed: false,
                 default_old: None,
+                create_existed: Some(false),
             }],
         );
         let text = serde_json::to_string(&store).unwrap();

@@ -495,12 +495,7 @@ impl WinRestApp {
     /// 高風險項目要開啟時需按兩次確認（第一次進入確認狀態，第二次才套用）；
     /// 關閉是還原舊值，不需確認。
     fn toggle_optimize(&mut self, id: &str) {
-        let current = self
-            .optimize_toggles
-            .get(id)
-            .copied()
-            .flatten()
-            .unwrap_or(false);
+        let current = self.toggle_current(id);
         let turning_on = !current;
         if turning_on
             && let Some(item) = optimize::optimize_item_by_id(id)
@@ -515,6 +510,25 @@ impl WinRestApp {
         self.apply_optimize_with_elevation(id, turning_on, None);
     }
 
+    /// 開關目前算不算「開」。狀態判斷不出來（未知）時：有還原備份就當成開著，
+    /// 按一下是還原；以前一律當成關著，按一下又套用一次，永遠關不掉
+    /// （電源計畫還會每按一次就多複製一份）。
+    fn toggle_current(&self, id: &str) -> bool {
+        match self.optimize_toggles.get(id).copied().flatten() {
+            Some(on) => on,
+            None => optimize::has_backup(id),
+        }
+    }
+
+    /// 下拉型項目的下一個選項。目前狀態認不出來（不是任何一個選項）時從第一個開始，
+    /// 不要跳過第一個（休眠模式以前第一下就直接跳到「全關」）。
+    fn next_choice(&self, id: &str, len: usize) -> usize {
+        match self.optimize_choices.get(id).copied().flatten() {
+            Some(current) => (current + 1) % len,
+            None => 0,
+        }
+    }
+
     /// 循環切換一個下拉型最佳化項目（休眠模式：點一下換下一個選項）。
     fn cycle_optimize_choice(&mut self, id: &str) {
         let Some(item) = optimize::optimize_item_by_id(id) else {
@@ -523,13 +537,7 @@ impl WinRestApp {
         if item.choice_options.is_empty() {
             return;
         }
-        let current = self
-            .optimize_choices
-            .get(id)
-            .copied()
-            .flatten()
-            .unwrap_or(0);
-        let next = (current + 1) % item.choice_options.len();
+        let next = self.next_choice(id, item.choice_options.len());
         self.apply_optimize_with_elevation(id, true, Some(next));
     }
 
@@ -587,12 +595,7 @@ impl WinRestApp {
 
     /// 切換一個開關型自訂項目。
     fn toggle_customize(&mut self, id: &str) {
-        let current = self
-            .optimize_toggles
-            .get(id)
-            .copied()
-            .flatten()
-            .unwrap_or(false);
+        let current = self.toggle_current(id);
         self.apply_customize_with_elevation(id, !current, None);
     }
 
@@ -605,13 +608,7 @@ impl WinRestApp {
         if options.is_empty() {
             return;
         }
-        let current = self
-            .optimize_choices
-            .get(id)
-            .copied()
-            .flatten()
-            .unwrap_or(0);
-        let next = (current + 1) % options.len();
+        let next = self.next_choice(id, options.len());
         self.apply_customize_with_elevation(id, true, Some(next));
     }
 
@@ -665,6 +662,13 @@ impl WinRestApp {
     fn revert_all_customize(&mut self) {
         if !cfg!(windows) {
             self.status = "僅在 Windows 上生效。".to_string();
+            return;
+        }
+        // 備份裡有 HKLM、服務、排程、電源計畫這些要管理員權限的東西：
+        // 一般權限直接還原會全部「拒絕存取」，改走 UAC 提權。
+        if optimize::revert_all_needs_elevation() && !elevate::is_admin() {
+            self.status = "已要求管理員權限，請在 UAC 視窗按「是」。".to_string();
+            self.run_elevated_ui(&["--optimize-revert-all"], "還原全部");
             return;
         }
         match optimize::revert_all_items() {
