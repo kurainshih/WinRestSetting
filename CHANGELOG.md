@@ -1,6 +1,6 @@
 # Changelog
 
-## 未發布
+## v0.12.0 — 2026-12-16
 
 - **螢幕面板顯示螢幕名稱**：名稱改讀螢幕的 EDID（`QueryDisplayConfig`＋`DisplayConfigGetDeviceInfo` 的 monitorFriendlyDeviceName，跟 Windows「顯示器」設定頁同一個名稱），不再是「一般 PnP 監視器」；筆電面板沒有名稱時顯示「內建螢幕」，同型號的螢幕後面加（1）（2），多台時標出主螢幕。設定視窗的亮度分頁也一起改用新名稱。
 - **多螢幕顯示方式快速切換**：接了兩台以上螢幕時，面板清單上面有四個按鈕（僅電腦螢幕／同步顯示／延伸／僅第二螢幕，跟 Win+P 同順序同字），目前的反白，點一下就切換（`SetDisplayConfig` 的 `SDC_TOPOLOGY_*`）；切換中按鈕顯示「切換中…」，失敗時在按鈕下面顯示原因，切完自動重讀螢幕清單。
