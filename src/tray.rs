@@ -52,6 +52,8 @@ use crate::settings;
 #[cfg(windows)]
 use crate::startup;
 #[cfg(windows)]
+use crate::taskbar_speed;
+#[cfg(windows)]
 use crate::theme;
 
 /// 匣執行緒 → 主執行緒。
@@ -89,6 +91,8 @@ pub enum TrayCommand {
 pub enum TrayRequest {
     /// 同步選單的勾選狀態（由主視窗按鈕切換時；登錄由主視窗直接寫）。
     SyncStartupCheckbox(bool),
+    /// 同步「工作列網速」的勾選狀態（由主視窗切換時；設定檔與網速執行緒由主視窗處理）。
+    SyncNetSpeedCheckbox(bool),
     /// 關閉匣執行緒（程式結束前）。
     Shutdown,
 }
@@ -201,6 +205,10 @@ const DISPLAY_ICON_ID: &str = "display";
 fn make_icon(glyph: Glyph, light_taskbar: bool) -> Option<tray_icon::Icon> {
     tray_icon::Icon::from_rgba(glyph.rgba(light_taskbar), ICON_SIZE, ICON_SIZE).ok()
 }
+
+/// 太陽圖示的游標提示（工作列放不下網速時，後面會接網速）。
+#[cfg(windows)]
+const DISPLAY_TOOLTIP: &str = "螢幕亮度";
 
 #[cfg(windows)]
 const ICON_UPDATE_INTERVAL: Duration = Duration::from_millis(500);
@@ -356,6 +364,12 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         CheckMenuItem::with_id("startup-v", "開機啟動", true, startup_enabled, None),
         CheckMenuItem::with_id("startup-d", "開機啟動", true, startup_enabled, None),
     ];
+    // 「工作列網速」兩邊都有，切換時兩個勾選一起同步。
+    let net_speed_enabled = settings::load().net_speed_taskbar;
+    let net_speed_items = [
+        CheckMenuItem::with_id("netspeed-v", "工作列網速", true, net_speed_enabled, None),
+        CheckMenuItem::with_id("netspeed-d", "工作列網速", true, net_speed_enabled, None),
+    ];
     let _ = volume_menu.append_items(&[
         &MenuItem::with_id("sound-mixer", "音量混音器（Windows）", true, None),
         &MenuItem::with_id("sound-settings", "音效設定（Windows）", true, None),
@@ -363,6 +377,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         &MenuItem::with_id("mute", "靜音切換", true, None),
         &PredefinedMenuItem::separator(),
         &MenuItem::with_id("show-v", "設定…", true, None),
+        &net_speed_items[0],
         &startup_items[0],
         &PredefinedMenuItem::separator(),
         &MenuItem::with_id("quit-v", "離開", true, None),
@@ -374,6 +389,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         &MenuItem::with_id("bri-down", "亮度 －5%", true, None),
         &PredefinedMenuItem::separator(),
         &MenuItem::with_id("show-d", "設定…", true, None),
+        &net_speed_items[1],
         &startup_items[1],
         &PredefinedMenuItem::separator(),
         &MenuItem::with_id("quit-d", "離開", true, None),
@@ -406,7 +422,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         .with_id(DISPLAY_ICON_ID)
         .with_menu(Box::new(display_menu))
         .with_menu_on_left_click(false)
-        .with_tooltip("螢幕亮度");
+        .with_tooltip(DISPLAY_TOOLTIP);
     if let Some(icon) = make_icon(Glyph::Sun, light_taskbar) {
         display_builder = display_builder.with_icon(icon);
     }
@@ -511,6 +527,15 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
             item.set_checked(enabled);
         }
     };
+    let set_net_speed_checks = |enabled: bool| {
+        for item in &net_speed_items {
+            item.set_checked(enabled);
+        }
+    };
+    // 太陽圖示的游標提示：工作列放不下網速時，改把網速寫在這裡。
+    let mut display_tooltip = DISPLAY_TOOLTIP.to_string();
+    // 放不下時只提醒一次（每次執行）。
+    let mut net_speed_problem_shown = false;
 
     loop {
         // Win32 訊息迴圈：tray-icon 的匣圖示點擊／右鍵選單、global-hotkey 的快捷鍵，
@@ -576,6 +601,20 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
                         }
                     }
                 }
+                "netspeed-v" | "netspeed-d" => {
+                    let enabled = !settings::load().net_speed_taskbar;
+                    match settings::update(|s| s.net_speed_taskbar = enabled) {
+                        Ok(()) => {
+                            taskbar_speed::set_enabled(enabled);
+                            set_net_speed_checks(enabled);
+                            let _ = cmd_tx.send(TrayCommand::SettingsChanged);
+                        }
+                        Err(e) => {
+                            set_net_speed_checks(!enabled);
+                            let _ = cmd_tx.send(TrayCommand::Status(format!("儲存設定失敗：{e}")));
+                        }
+                    }
+                }
                 "quit-v" | "quit-d" => {
                     let _ = cmd_tx.send(TrayCommand::Quit);
                 }
@@ -593,6 +632,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         while let Ok(req) = req_rx.try_recv() {
             match req {
                 TrayRequest::SyncStartupCheckbox(enabled) => set_startup_checks(enabled),
+                TrayRequest::SyncNetSpeedCheckbox(enabled) => set_net_speed_checks(enabled),
                 TrayRequest::Shutdown => {
                     shutdown = true;
                     break;
@@ -626,6 +666,31 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
             }
             if theme_changed && let Some(tray) = &display_tray {
                 let _ = tray.set_icon(make_icon(Glyph::Sun, light_taskbar));
+            }
+            // 工作列網速放不下（空間不足等）時：網速改寫在太陽圖示的游標提示裡，並提醒一次。
+            let net = taskbar_speed::status();
+            let tooltip = match &net.text {
+                Some((up, down)) if net.enabled && !net.embedded => {
+                    format!("{DISPLAY_TOOLTIP}\n網速 ↑ {up}　↓ {down}")
+                }
+                _ => DISPLAY_TOOLTIP.to_string(),
+            };
+            if tooltip != display_tooltip {
+                if let Some(tray) = &display_tray {
+                    let _ = tray.set_tooltip(Some(&tooltip));
+                }
+                display_tooltip = tooltip;
+            }
+            if net.enabled
+                && let Some(problem) = &net.problem
+                && !net_speed_problem_shown
+            {
+                net_speed_problem_shown = true;
+                notify::show_balloon(
+                    "工作列網速",
+                    &format!("{problem}。網速改顯示在太陽圖示的游標提示裡。"),
+                );
+                let _ = cmd_tx.send(TrayCommand::Status(format!("工作列網速：{problem}")));
             }
         }
         if now >= next_normalize {

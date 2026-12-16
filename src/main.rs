@@ -41,6 +41,7 @@ mod display;
 mod elevate;
 mod flyout;
 mod icons;
+mod netspeed;
 mod normalize;
 mod notify;
 mod opt_customize;
@@ -50,6 +51,7 @@ mod process;
 mod schedule;
 mod settings;
 mod startup;
+mod taskbar_speed;
 mod theme;
 mod tools;
 mod tray;
@@ -267,6 +269,8 @@ fn main() {
         .with_quit_mode(QuitMode::Explicit)
         .run(|cx: &mut App| {
             let tray_handle = tray::start();
+            // 工作列右下角的即時網速（自己一條執行緒，見 taskbar_speed.rs）。
+            taskbar_speed::start(settings::load().net_speed_taskbar);
             let cmd_rx = tray_handle.commands;
             let cmd_tx = tray_handle.commands_tx;
             let req_tx = tray_handle.requests;
@@ -317,6 +321,8 @@ fn main() {
                 while let Ok(cmd) = bridge_rx.recv().await {
                     match cmd {
                         TrayCommand::Quit => {
+                            // 先把工作列上的網速拿掉（Win10 會把工作列按鈕區改回原本大小）。
+                            taskbar_speed::shutdown();
                             let _ = req_tx.send(TrayRequest::Shutdown);
                             cx.update(|cx| cx.quit());
                             return;

@@ -92,6 +92,13 @@ pub struct Settings {
     /// 是否已跳過「程式在系統匣執行中」的第一次提示（v0.10 起啟動不開主視窗）。
     #[serde(default)]
     pub tray_hint_shown: bool,
+    /// 工作列右下角即時顯示網速（預設開啟）。
+    #[serde(default = "default_true")]
+    pub net_speed_taskbar: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_battery_low_threshold() -> u32 {
@@ -123,6 +130,7 @@ impl Default for Settings {
             battery_poll_secs: default_battery_poll_secs(),
             battery_hidden: Vec::new(),
             tray_hint_shown: false,
+            net_speed_taskbar: true,
         }
     }
 }

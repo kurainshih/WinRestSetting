@@ -1,5 +1,15 @@
 # Changelog
 
+## 未發佈
+
+- **工作列即時網速**：工作列右下角（通知區域左邊）多兩行小字，上面是上傳 ↑、下面是下載 ↓，每秒更新；單位自動換算（B/s、KB/s、MB/s、GB/s，1024 進位），保留約三位有效數字、寬度固定，數字不會左右跳。字跟著工作列深淺色變成白字或黑字，背景透明、透出工作列本身。
+  - **開關**：兩個匣圖示的右鍵選單都有「工作列網速」勾選；設定視窗「設定」分頁最上面也有「顯示網速」按鈕。預設開啟，設定存在 `settings.json` 的 `net_speed_taskbar`。
+  - **網速來源**：IP Helper `GetIfTable2`，加總「實體網卡、已連線、非篩選器介面」的累計位元組數，VPN／Hyper-V 等虛擬介面不重複計算；網卡重新連線、計數歸零時那一秒算 0。
+  - **怎麼放進工作列**：參考 [Tramoing](https://github.com/kkltgood/tramoing)（MIT）與 [LiteMonitor](https://github.com/Diorser/LiteMonitor)（MIT）的做法，掛一個 layered 子視窗到工作列（`Shell_TrayWnd`）上、放在通知區域左邊，逐像素 alpha 畫字；程式碼是自己寫的，沒有複製對方原始碼。Win10 會把工作列按鈕區往左縮讓出位置，停用或離開時改回原本大小；Win11 直接放在通知區域左邊的空位；直立工作列放在通知區域上方。會閃開其他掛在工作列上的小工具；Explorer 重新啟動後自動重新掛上。
+  - **放不下時**：工作列空間不足或版面不支援時，網速改顯示在太陽圖示的游標提示裡，並跳一次氣球通知說明原因。
+  - 網速視窗跑在自己的執行緒上，只做讀計數器＋畫字，不會因為音量、WMI、裝置電量查詢卡住而拖慢工作列。
+  - 新增 `windows` crate 功能 `Win32_NetworkManagement_IpHelper`、`Win32_NetworkManagement_Ndis`。
+
 ## v0.12.0 — 2026-12-16
 
 - **螢幕面板顯示螢幕名稱**：名稱改讀螢幕的 EDID（`QueryDisplayConfig`＋`DisplayConfigGetDeviceInfo` 的 monitorFriendlyDeviceName，跟 Windows「顯示器」設定頁同一個名稱），不再是「一般 PnP 監視器」；筆電面板沒有名稱時顯示「內建螢幕」，同型號的螢幕後面加（1）（2），多台時標出主螢幕。設定視窗的亮度分頁也一起改用新名稱。
