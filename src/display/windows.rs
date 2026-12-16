@@ -4,11 +4,14 @@
 //! 改用 WMI `WmiMonitorBrightness` 讀、`WmiSetBrightness` 寫，
 //! 依列舉順序配對（見 `monitors`）。
 
+#[path = "topology.rs"]
+mod topology;
 #[path = "wmi.rs"]
 mod wmi;
 
 use super::{
-    BrightnessSource, DisplayController, DisplayError, DisplayResult, Monitor, clamp_brightness,
+    BrightnessSource, DisplayController, DisplayError, DisplayResult, Monitor, Projection,
+    ProjectionMode, clamp_brightness, disambiguate_names,
 };
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -18,7 +21,10 @@ use windows::Win32::Devices::Display::{
     SetVCPFeature,
 };
 use windows::Win32::Foundation::{HANDLE, LPARAM, RECT};
-use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
+};
+use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 use windows::core::BOOL;
 
 /// DDC/CI VCP code：亮度。
@@ -92,6 +98,29 @@ fn description_to_string(raw: &[u16; 128]) -> String {
     String::from_utf16_lossy(&raw[..end])
 }
 
+/// HMONITOR 的 GDI 裝置名稱（`\\.\DISPLAY1`，轉大寫）與是否為主螢幕。
+fn monitor_device(hmonitor: HMONITOR) -> (Option<String>, bool) {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    let ok = unsafe {
+        GetMonitorInfoW(
+            hmonitor,
+            &mut info as *mut MONITORINFOEXW as *mut MONITORINFO,
+        )
+    };
+    if !ok.as_bool() {
+        return (None, false);
+    }
+    let end = info
+        .szDevice
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(info.szDevice.len());
+    let device = String::from_utf16_lossy(&info.szDevice[..end]).to_ascii_uppercase();
+    let primary = info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0;
+    (Some(device), primary)
+}
+
 /// 讀取一顆實體螢幕的亮度；不支援 DDC/CI 時回傳 `supports_ddc = false`。
 fn read_physical_monitor(handle: HANDLE, name: String, index: usize) -> Monitor {
     let mut current: u32 = 0;
@@ -109,6 +138,7 @@ fn read_physical_monitor(handle: HANDLE, name: String, index: usize) -> Monitor 
         return Monitor {
             id: format!("monitor-{index}"),
             name,
+            primary: false,
             brightness: 0,
             max_brightness: 100,
             supports_ddc: false,
@@ -120,6 +150,7 @@ fn read_physical_monitor(handle: HANDLE, name: String, index: usize) -> Monitor 
     Monitor {
         id: format!("monitor-{index}"),
         name,
+        primary: false,
         brightness: current.min(maximum),
         max_brightness: maximum,
         supports_ddc: true,
@@ -166,6 +197,8 @@ fn parse_index(id: &str) -> DisplayResult<usize> {
 impl DisplayController for WindowsDisplayController {
     fn monitors(&self) -> DisplayResult<Vec<Monitor>> {
         let hmonitors = enumerate_hmonitors()?;
+        // EDID 名稱表（讀不到就是空表，退回 DDC/CI 描述）。
+        let friendly = topology::names_by_gdi_device();
         let mut monitors = Vec::new();
         let mut index = 0usize;
         for hmonitor in hmonitors {
@@ -173,19 +206,26 @@ impl DisplayController for WindowsDisplayController {
             if physical.is_empty() {
                 continue;
             }
-            for pm in &physical {
+            let (device, primary) = monitor_device(hmonitor);
+            let targets = device.as_ref().and_then(|d| friendly.get(d));
+            for (k, pm) in physical.iter().enumerate() {
                 // PHYSICAL_MONITOR 是 packed struct，不能直接取欄位參照，
                 // 先用 read_unaligned 把描述字串複製出來。
                 let raw_desc: [u16; 128] = unsafe {
                     std::ptr::read_unaligned(std::ptr::addr_of!(pm.szPhysicalMonitorDescription))
                 };
-                let name = description_to_string(&raw_desc);
-                let name = if name.is_empty() {
-                    format!("螢幕 {}", index + 1)
-                } else {
-                    name
+                let description = description_to_string(&raw_desc);
+                // 同步顯示時一個 HMONITOR 底下有好幾台實體螢幕，依順序對到同一個來源的目標。
+                let target = targets.and_then(|t| t.get(k));
+                let name = match target {
+                    Some(t) if !t.name.is_empty() => t.name.clone(),
+                    Some(t) if t.internal => "內建螢幕".to_string(),
+                    _ if !description.trim().is_empty() => description.trim().to_string(),
+                    _ => format!("螢幕 {}", index + 1),
                 };
-                monitors.push(read_physical_monitor(pm.hPhysicalMonitor, name, index));
+                let mut monitor = read_physical_monitor(pm.hPhysicalMonitor, name, index);
+                monitor.primary = primary;
+                monitors.push(monitor);
                 index += 1;
             }
             unsafe {
@@ -213,6 +253,11 @@ impl DisplayController for WindowsDisplayController {
                     wmi_index += 1;
                 }
             }
+        }
+        let mut names: Vec<String> = monitors.iter().map(|m| m.name.clone()).collect();
+        disambiguate_names(&mut names);
+        for (monitor, name) in monitors.iter_mut().zip(names) {
+            monitor.name = name;
         }
         if let Ok(mut table) = routes().lock() {
             table.clear();
@@ -299,5 +344,18 @@ impl DisplayController for WindowsDisplayController {
                 })
             }
         }
+    }
+
+    fn projection(&self) -> DisplayResult<Projection> {
+        topology::projection()
+    }
+
+    fn set_projection(&self, mode: ProjectionMode) -> DisplayResult<()> {
+        let result = topology::set_projection(mode);
+        // 螢幕組合變了，編號跟著變：清掉亮度路徑表，下次調亮度時重新列舉。
+        if let Ok(mut table) = routes().lock() {
+            table.clear();
+        }
+        result
     }
 }
