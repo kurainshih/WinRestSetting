@@ -127,14 +127,48 @@ pub fn start() -> TrayHandle {
     }
 }
 
-/// 用視窗標題找主視窗的 HWND。
+/// 找主視窗的 HWND：標題是「WinRestSetting」、而且是我們這個程序的頂層視窗。
+///
+/// 以前用 `FindWindowW(NULL, "WinRestSetting")` 找整個桌面：檔案總管開著一個叫
+/// WinRestSetting 的資料夾（解壓縮的資料夾、原始碼資料夾）時，標題一模一樣，
+/// 「設定…」會把檔案總管叫到前面、「縮到系統匣」會把檔案總管藏起來。
 #[cfg(windows)]
 fn find_main_window() -> Option<*mut std::ffi::c_void> {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
-    use windows::core::{PCWSTR, w};
-    let hwnd: HWND = unsafe { FindWindowW(PCWSTR::null(), w!("WinRestSetting")) }.ok()?;
-    if hwnd.0.is_null() { None } else { Some(hwnd.0) }
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId,
+    };
+    use windows::core::BOOL;
+
+    struct Search {
+        pid: u32,
+        found: Option<HWND>,
+    }
+
+    unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let search = unsafe { &mut *(lparam.0 as *mut Search) };
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        if pid == search.pid {
+            let mut buffer = [0u16; 64];
+            let len = unsafe { GetWindowTextW(hwnd, &mut buffer) }.max(0) as usize;
+            if String::from_utf16_lossy(&buffer[..len]) == "WinRestSetting" {
+                search.found = Some(hwnd);
+                return BOOL(0);
+            }
+        }
+        BOOL(1)
+    }
+
+    let mut search = Search {
+        pid: unsafe { GetCurrentProcessId() },
+        found: None,
+    };
+    unsafe {
+        let _ = EnumWindows(Some(visit), LPARAM(&mut search as *mut Search as isize));
+    }
+    search.found.map(|hwnd| hwnd.0)
 }
 
 #[cfg(not(windows))]
@@ -536,6 +570,8 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
     let mut display_tooltip = DISPLAY_TOOLTIP.to_string();
     // 放不下時只提醒一次（每次執行）。
     let mut net_speed_problem_shown = false;
+    // 使用者從選單按了「結束」：先移除匣圖示，離開迴圈後才通知主執行緒。
+    let mut quit_requested = false;
 
     loop {
         // Win32 訊息迴圈：tray-icon 的匣圖示點擊／右鍵選單、global-hotkey 的快捷鍵，
@@ -616,7 +652,10 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
                     }
                 }
                 "quit-v" | "quit-d" => {
-                    let _ = cmd_tx.send(TrayCommand::Quit);
+                    // 先跳出迴圈把兩個匣圖示拿掉，再通知主執行緒結束；以前先通知，
+                    // 主執行緒馬上 quit，這條執行緒還在睡、圖示來不及移除，
+                    // 系統匣會留下兩個死掉的圖示，要滑鼠移過去才會消失。
+                    quit_requested = true;
                 }
                 _ => {}
             }
@@ -627,6 +666,9 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
             {
                 apply_hotkey(*action, &cmd_tx);
             }
+        }
+        if quit_requested {
+            break;
         }
         let mut shutdown = false;
         while let Ok(req) = req_rx.try_recv() {
@@ -656,12 +698,16 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
                 false
             };
             let (glyph, tooltip) = volume_state();
-            if theme_changed || !glyph.same_look(&volume_glyph) {
-                let _ = volume_tray.set_icon(make_icon(glyph, light_taskbar));
+            // 只有真的換成功才記下來：Explorer 重新啟動中時 set_icon 會失敗，
+            // 記下來的話之後就不會再換，圖示會一直停在舊的樣子。
+            if (theme_changed || !glyph.same_look(&volume_glyph))
+                && volume_tray
+                    .set_icon(make_icon(glyph, light_taskbar))
+                    .is_ok()
+            {
+                volume_glyph = glyph;
             }
-            volume_glyph = glyph;
-            if tooltip != volume_tooltip {
-                let _ = volume_tray.set_tooltip(Some(&tooltip));
+            if tooltip != volume_tooltip && volume_tray.set_tooltip(Some(&tooltip)).is_ok() {
                 volume_tooltip = tooltip;
             }
             if theme_changed && let Some(tray) = &display_tray {
@@ -729,6 +775,9 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
     // 離開迴圈時兩個匣圖示被 drop，系統匣圖示隨之移除。
     drop(display_tray);
     drop(volume_tray);
+    if quit_requested {
+        let _ = cmd_tx.send(TrayCommand::Quit);
+    }
 }
 
 /// 裝置電量檢查：低於門檻且沒通知過的裝置跳氣球通知；

@@ -1850,7 +1850,10 @@ mod native {
         GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
     };
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
+    use windows::Win32::UI::Shell::{
+        ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETTASKBARPOS, APPBARDATA, SHAppBarMessage,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, HWND_TOPMOST, SWP_SHOWWINDOW,
         SetForegroundWindow, SetWindowPos,
@@ -1900,19 +1903,35 @@ mod native {
             let w = (width * scale).round() as i32;
             let max_h = (work.bottom - work.top) - 2 * margin;
             let h = ((height * scale).round() as i32).min(max_h.max(1));
-            // 工作列在哪一邊：工作區比整個螢幕少掉的那一邊。自動隱藏時當成在下面。
-            let x = if work.left > full.left {
+            // 工作列在哪一邊：工作區比整個螢幕少掉的那一邊。
+            // 自動隱藏時工作區等於整個螢幕，看不出來；以前一律當成在下面，
+            // 工作列放上面或左邊的人，面板會跑到離圖示最遠的右下角。
+            let (left_edge, top_edge) = if work == full {
+                match auto_hide_edge(&full) {
+                    Some(edge) => (edge == ABE_LEFT, edge == ABE_TOP),
+                    None => (false, false),
+                }
+            } else {
+                (work.left > full.left, work.top > full.top)
+            };
+            let x = if left_edge {
                 work.left + margin
             } else {
                 work.right - w - margin
             };
-            let y = if work.top > full.top {
+            let y = if top_edge {
                 work.top + margin
             } else {
                 work.bottom - h - margin
             };
             if SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_SHOWWINDOW).is_err() {
                 return false;
+            }
+            // 面板上次開在另一個 DPI 的螢幕時，搬過來會觸發 WM_DPICHANGED，
+            // 視窗框架照系統建議的矩形再移一次，面板就偏離角落或大小不對。
+            // DPI 跟目標螢幕不一樣時，換完 DPI 後再放一次。
+            if GetDpiForWindow(hwnd) != dpi_x {
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_SHOWWINDOW);
             }
             // Win11 圓角（Win10 不支援，失敗就算了）。
             let corner = DWMWCP_ROUND;
@@ -1925,6 +1944,24 @@ mod native {
             bring_to_front(hwnd);
         }
         true
+    }
+
+    /// 自動隱藏的工作列在這個螢幕的哪一邊（不在這個螢幕上就回傳 None）。
+    fn auto_hide_edge(monitor: &windows::Win32::Foundation::RECT) -> Option<u32> {
+        let mut data = APPBARDATA {
+            cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+            ..Default::default()
+        };
+        if unsafe { SHAppBarMessage(ABM_GETTASKBARPOS, &mut data) } == 0 {
+            return None;
+        }
+        let bar = data.rc;
+        let inside = bar.left < monitor.right
+            && bar.right > monitor.left
+            && bar.top < monitor.bottom
+            && bar.bottom > monitor.top;
+        let edge = data.uEdge;
+        (inside && [ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM].contains(&edge)).then_some(edge)
     }
 
     /// 匣圖示點擊後前景在工作列（explorer）上；暫時把輸入佇列接到前景執行緒，

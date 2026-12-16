@@ -160,10 +160,20 @@ fn read_physical_monitor(handle: HANDLE, name: String, index: usize) -> Monitor 
     }
 }
 
+/// DDC/CI 是螢幕線上的 I²C 匯流排，一次只能有一段對話。設定視窗、亮度小視窗、
+/// 匣圖示快捷鍵各在不同執行緒，以前可能同時讀寫同一台螢幕：回覆對錯問題、
+/// 讀到別人的數值，有些螢幕會整個卡住 DDC 到重新插拔才恢復。
+/// 所有碰實體螢幕把手的地方都先拿這把鎖（不可巢狀）。
+fn ddc_lock() -> std::sync::MutexGuard<'static, ()> {
+    static DDC: Mutex<()> = Mutex::new(());
+    DDC.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 fn with_physical_monitor<F, T>(index: usize, f: F) -> DisplayResult<T>
 where
     F: FnOnce(HANDLE) -> DisplayResult<T>,
 {
+    let _ddc = ddc_lock();
     let hmonitors = enumerate_hmonitors()?;
     let mut ordinal = 0usize;
     for hmonitor in hmonitors {
@@ -201,6 +211,7 @@ impl DisplayController for WindowsDisplayController {
         let friendly = topology::names_by_gdi_device();
         let mut monitors = Vec::new();
         let mut index = 0usize;
+        let ddc = ddc_lock();
         for hmonitor in hmonitors {
             let mut physical = physical_monitors(hmonitor);
             if physical.is_empty() {
@@ -232,6 +243,7 @@ impl DisplayController for WindowsDisplayController {
                 let _ = DestroyPhysicalMonitors(&mut physical);
             }
         }
+        drop(ddc);
         // DDC/CI 讀不到的螢幕，試著用 WMI 亮度補上（通常是筆電內建螢幕）。
         // WMI 沒有可靠的 HMONITOR 對應方式，v0.2 以列舉順序配對：
         // 第 N 台不支援 DDC 的螢幕，對應第 N 個 WMI 亮度執行個體。

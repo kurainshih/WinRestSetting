@@ -226,6 +226,12 @@ pub fn save(settings: &Settings) -> std::io::Result<()> {
 /// 讀出目前設定、交給 `change` 修改、再寫回去，整段排隊執行（不會被別的執行緒插隊蓋掉）。
 pub fn update(change: impl FnOnce(&mut Settings)) -> std::io::Result<()> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // 檔案在、但這一刻讀不到（防毒軟體鎖住、權限問題）：不要拿預設值蓋掉使用者的設定。
+    if let Err(e) = std::fs::read(settings_path())
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(e);
+    }
     let mut settings = load();
     change(&mut settings);
     save_unlocked(&settings)

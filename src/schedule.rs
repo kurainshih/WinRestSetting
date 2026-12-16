@@ -44,11 +44,22 @@ pub fn active_entry(settings: &settings::Settings, minutes_now: u32) -> Option<&
 /// 排程引擎：記住上次生效的時段，只有時段切換時才套用亮度。
 pub struct Scheduler {
     last_active: Option<String>,
+    /// 目前時段已經套用成功的螢幕；重試時跳過，不蓋掉使用者之後手動調的亮度。
+    applied: Vec<String>,
+    /// 目前時段還能重試幾次（每 30 秒一次）。
+    retries_left: u32,
 }
+
+/// 時段切換時套用失敗的螢幕最多再試幾次（約 5 分鐘）。
+const MAX_RETRIES: u32 = 10;
 
 impl Scheduler {
     pub fn new() -> Self {
-        Self { last_active: None }
+        Self {
+            last_active: None,
+            applied: Vec::new(),
+            retries_left: 0,
+        }
     }
 
     /// 一個 tick：回傳是否有套用亮度（有的話主視窗要重新整理畫面）。
@@ -62,21 +73,33 @@ impl Scheduler {
         };
         let active = active_entry(&settings, now);
         let active_id = active.map(|entry| entry.id.clone());
-        if active_id == self.last_active {
+        if active_id != self.last_active {
+            self.last_active = active_id;
+            self.applied.clear();
+            self.retries_left = MAX_RETRIES + 1;
+        }
+        if self.retries_left == 0 {
             return false;
         }
-        self.last_active = active_id;
         let Some(entry) = active else {
+            self.retries_left = 0;
             return false;
         };
+        self.retries_left -= 1;
+        // 列不出螢幕（剛從睡眠醒來、螢幕還沒接上）或有螢幕設定失敗時，下一個 tick 再試；
+        // 以前先記下「已套用」才套用，失敗一次這個時段就整段不會再套用。
         let Ok(monitors) = display::controller().monitors() else {
             return false;
         };
         let mut changed = false;
+        let mut failed = false;
         for monitor in monitors.iter().filter(|m| m.adjustable()) {
             if let Some(want) = &entry.monitor
                 && want != &monitor.id
             {
+                continue;
+            }
+            if self.applied.contains(&monitor.id) {
                 continue;
             }
             let value = settings::clamp_monitor(&settings, &monitor.id, entry.brightness);
@@ -85,7 +108,13 @@ impl Scheduler {
                 .is_ok()
             {
                 changed = true;
+                self.applied.push(monitor.id.clone());
+            } else {
+                failed = true;
             }
+        }
+        if !failed {
+            self.retries_left = 0;
         }
         changed
     }

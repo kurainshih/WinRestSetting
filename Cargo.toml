@@ -54,6 +54,9 @@ windows = { version = "0.62", features = [
     "Win32_System_LibraryLoader",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
+    "Win32_Globalization",
+    "Win32_System_Power",
+    "Win32_System_TaskScheduler",
 ] }
 winreg = "0.56.0"
 
