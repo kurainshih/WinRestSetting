@@ -1,4 +1,4 @@
-//! WinRestSetting v0.10.0
+//! WinRestSetting v0.12.0
 //!
 //! 純 Rust 的 Windows 設定工具：
 //! - 音量：逐程式音量與主音量，參考 EarTrumpet（Windows Core Audio API）
@@ -28,6 +28,8 @@
 //! v0.10：介面改成 EarTrumpet 的樣子：只常駐系統匣，喇叭圖示點一下跳出音量面板、
 //! 太陽圖示點一下跳出亮度面板（`flyout.rs`）；主視窗改由匣選單「設定…」開啟。
 //! 正式版改成 Windows GUI 子系統，不再跳出黑色命令列視窗。
+//! v0.11：音量面板切換輸出／輸入裝置。
+//! v0.12：螢幕面板顯示螢幕名稱（EDID）、多螢幕顯示方式切換（Win+P 四種）、「更多顯示設定」。
 
 // 正式版是 GUI 程式，不要多一個黑色命令列視窗；debug 版保留主控台方便看 log。
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]

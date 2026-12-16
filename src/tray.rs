@@ -283,8 +283,9 @@ fn volume_state() -> (Glyph, String) {
 }
 
 /// 用預設程式開 `ms-settings:` 之類的 URI（Windows 內建設定頁）。
+/// 匣選單與亮度面板的「更多顯示設定」共用。
 #[cfg(windows)]
-fn open_uri(uri: &str) {
+pub(crate) fn open_uri(uri: &str) {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, PCWSTR, w};
@@ -299,6 +300,10 @@ fn open_uri(uri: &str) {
         );
     }
 }
+
+/// 非 Windows（開發預覽）沒有設定頁可開。
+#[cfg(not(windows))]
+pub(crate) fn open_uri(_uri: &str) {}
 
 #[cfg(windows)]
 fn adjust_master(delta: f32) {

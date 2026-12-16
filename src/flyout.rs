@@ -11,8 +11,11 @@
 //! 音量面板：最上面兩行是目前的輸出／輸入裝置，點一下展開清單、點裝置就切換預設；
 //! 接著是預設輸出裝置的主音量，下面每個發聲中的程式一列；
 //! 點左邊的圖示切換靜音，拖曳滑桿或在滑桿上滾滑鼠滾輪調整（滾輪一格 2%）。
-//! 亮度面板：每台螢幕一列，拖曳或滾輪調整；讀 DDC/CI 很慢，所以先顯示上次的快取，
-//! 再在背景重讀；寫入亮度也丟到背景執行緒，拖曳時只送最新的值，不會卡畫面。
+//! 亮度面板：每台螢幕一列（顯示 EDID 名稱，多台時標出主螢幕），拖曳或滾輪調整；
+//! 讀 DDC/CI 很慢，所以先顯示上次的快取，再在背景重讀；寫入亮度也丟到背景執行緒，
+//! 拖曳時只送最新的值，不會卡畫面。接了兩台以上螢幕時，清單上面有 Win+P 的四種
+//! 顯示方式（僅電腦螢幕／同步顯示／延伸／僅第二螢幕），點一下就切換；
+//! 最下面的「更多顯示設定」開 Windows 的「顯示器」設定頁。
 //!
 //! 面板改的值會寫進 `settings.json`（跟主視窗同一份），再通知主視窗重讀設定。
 
@@ -31,7 +34,7 @@ use gpui::{
 };
 
 use crate::audio::{self, AudioDevice, AudioSession, DeviceKind, MasterVolume};
-use crate::display::{self, Monitor};
+use crate::display::{self, Monitor, Projection, ProjectionMode};
 use crate::settings::{self, Settings};
 use crate::theme;
 use crate::tray::TrayCommand;
@@ -50,6 +53,14 @@ const ROW_H: f32 = 48.0;
 const PICKER_H: f32 = 36.0;
 /// 裝置清單展開後每個裝置一行的高度。
 const MENU_ITEM_H: f32 = 32.0;
+/// 亮度面板「顯示方式」小標題那行的高度。
+const MODE_LABEL_H: f32 = 24.0;
+/// 顯示方式按鈕（四個並排）的高度。
+const MODE_TILE_H: f32 = 36.0;
+/// 顯示方式按鈕之間的間距。
+const MODE_GAP: f32 = 6.0;
+/// 面板最下面「更多顯示設定」那行的高度。
+const FOOTER_H: f32 = 36.0;
 /// 主音量與程式清單之間的分隔線（含上下留白）。
 const DIVIDER_H: f32 = 17.0;
 /// 清單是空的（或讀取中）時那行提示的高度。
@@ -156,6 +167,7 @@ enum Icon {
     ChevronDown,
     ChevronUp,
     Check,
+    OpenInNew,
 }
 
 impl Icon {
@@ -177,6 +189,7 @@ impl Icon {
                 Icon::ChevronDown => "\u{E70D}",
                 Icon::ChevronUp => "\u{E70E}",
                 Icon::Check => "\u{E73E}",
+                Icon::OpenInNew => "\u{E8A7}",
             }
         } else {
             match self {
@@ -189,6 +202,7 @@ impl Icon {
                 Icon::ChevronDown => "▾",
                 Icon::ChevronUp => "▴",
                 Icon::Check => "✓",
+                Icon::OpenInNew => "↗",
             }
         }
     }
@@ -357,6 +371,16 @@ fn header(title: &str, settings_button: Stateful<Div>, palette: Palette) -> Div 
                 .child(title.to_string()),
         )
         .child(settings_button)
+}
+
+/// 一條細分隔線（含上下留白，高度 `DIVIDER_H`）。
+fn divider(palette: Palette) -> Div {
+    div()
+        .flex_none()
+        .h(px(DIVIDER_H))
+        .flex()
+        .items_center()
+        .child(div().h(px(1.)).w_full().bg(palette.border))
 }
 
 fn panel(palette: Palette) -> Div {
@@ -1213,14 +1237,7 @@ impl Render for VolumeFlyout {
                 cx,
             ));
         }
-        root = root.child(
-            div()
-                .flex_none()
-                .h(px(DIVIDER_H))
-                .flex()
-                .items_center()
-                .child(div().h(px(1.)).w_full().bg(palette.border)),
-        );
+        root = root.child(divider(palette));
 
         let mut list = div()
             .id("sessions")
@@ -1309,6 +1326,12 @@ fn monitor_cache() -> &'static Mutex<Vec<Monitor>> {
     CACHE.get_or_init(|| Mutex::new(Vec::new()))
 }
 
+/// 上次讀到的顯示方式（面板打開時先顯示，背景重讀完再更新）。
+fn projection_cache() -> &'static Mutex<Option<Projection>> {
+    static CACHE: OnceLock<Mutex<Option<Projection>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
 /// 背景寫亮度：拖曳時每次滑鼠移動都會送值，這裡只套用每台螢幕最新的值，
 /// DDC/CI 寫入慢也不會卡住畫面。
 fn brightness_writer() -> &'static Mutex<mpsc::Sender<(String, u32)>> {
@@ -1336,6 +1359,12 @@ fn brightness_writer() -> &'static Mutex<mpsc::Sender<(String, u32)>> {
 
 pub struct DisplayFlyout {
     monitors: Vec<Monitor>,
+    /// 接了幾台螢幕、目前的顯示方式（還沒讀到是 `None`）。
+    projection: Option<Projection>,
+    /// 正在切換成哪一種顯示方式（切換要一兩秒，期間按鈕不能再點）。
+    switching: Option<ProjectionMode>,
+    /// 切換顯示方式失敗的訊息，顯示在按鈕下面。
+    mode_error: Option<String>,
     loading: bool,
     error: Option<String>,
     drag: Option<String>,
@@ -1365,9 +1394,13 @@ impl DisplayFlyout {
             .lock()
             .map(|m| m.clone())
             .unwrap_or_default();
+        let projection = projection_cache().lock().ok().and_then(|p| *p);
         let mut view = Self {
             loading: monitors.is_empty(),
             monitors,
+            projection,
+            switching: None,
+            mode_error: None,
             error: None,
             drag: None,
             changed: false,
@@ -1385,24 +1418,58 @@ impl DisplayFlyout {
         view
     }
 
+    /// 接了兩台以上螢幕才顯示「顯示方式」那一區。
+    fn show_modes(&self) -> bool {
+        self.projection.is_some_and(|p| p.is_multi())
+    }
+
     fn desired_height(&self) -> f32 {
         let list = if self.monitors.is_empty() {
             EMPTY_H
         } else {
             self.monitors.len() as f32 * ROW_H
         };
-        PAD / 2.0 + HEADER_H + list + PAD + 2.0
+        let modes = if self.show_modes() {
+            let message = if self.mode_error.is_some() {
+                MENU_ITEM_H
+            } else {
+                0.0
+            };
+            MODE_LABEL_H + MODE_TILE_H + message + DIVIDER_H
+        } else {
+            0.0
+        };
+        PAD / 2.0 + HEADER_H + modes + list + DIVIDER_H + FOOTER_H + PAD + 2.0
     }
 
-    /// 背景重讀螢幕清單與亮度，讀完更新畫面與快取。
+    /// 內容高度變了就重新調整面板大小。
+    fn relayout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let height = self.desired_height();
+        if (height - self.height).abs() > 0.5 {
+            self.height = height;
+            place(window, cx, self.anchor, height);
+        }
+        cx.notify();
+    }
+
+    /// 背景重讀螢幕清單、亮度與顯示方式，讀完更新畫面與快取。
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let task = cx
-            .background_executor()
-            .spawn(async move { display::controller().monitors() });
+        let task = cx.background_executor().spawn(async move {
+            let controller = display::controller();
+            (controller.monitors(), controller.projection())
+        });
         cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
+            let (result, projection) = task.await;
             let _ = this.update_in(cx, |view, window, cx| {
                 view.loading = false;
+                // 讀不到顯示方式就不顯示那一區（不當成錯誤，亮度照常可以調）。
+                let projection = projection.ok();
+                if let Ok(mut cache) = projection_cache().lock() {
+                    *cache = projection;
+                }
+                if view.switching.is_none() {
+                    view.projection = projection;
+                }
                 match result {
                     Ok(monitors) => {
                         if let Ok(mut cache) = monitor_cache().lock() {
@@ -1416,15 +1483,44 @@ impl DisplayFlyout {
                     }
                     Err(e) => view.error = Some(e.to_string()),
                 }
-                let height = view.desired_height();
-                if (height - view.height).abs() > 0.5 {
-                    view.height = height;
-                    place(window, cx, view.anchor, height);
-                }
-                cx.notify();
+                view.relayout(window, cx);
             });
         })
         .detach();
+    }
+
+    /// 點了某個顯示方式：在背景呼叫 `SetDisplayConfig`（螢幕會黑一下、要一兩秒），
+    /// 切完重讀螢幕清單（螢幕組合變了，名稱與編號都可能變）。
+    fn choose_mode(&mut self, mode: ProjectionMode, window: &mut Window, cx: &mut Context<Self>) {
+        if self.switching.is_some() || self.projection.and_then(|p| p.mode) == Some(mode) {
+            return;
+        }
+        self.switching = Some(mode);
+        self.mode_error = None;
+        self.changed = true;
+        let task = cx
+            .background_executor()
+            .spawn(async move { display::controller().set_projection(mode) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.switching = None;
+                match result {
+                    Ok(()) => {
+                        if let Some(projection) = &mut view.projection {
+                            projection.mode = Some(mode);
+                        }
+                    }
+                    Err(e) => view.mode_error = Some(e.to_string()),
+                }
+                // 螢幕組合變了，面板原本貼的那台螢幕可能不在了：強制重新定位一次。
+                view.height = 0.0;
+                view.relayout(window, cx);
+                view.reload(window, cx);
+            });
+        })
+        .detach();
+        self.relayout(window, cx);
     }
 
     fn set_percent(&mut self, id: &str, percent: u32) {
@@ -1487,6 +1583,124 @@ impl DisplayFlyout {
     }
 }
 
+impl DisplayFlyout {
+    /// 「顯示方式」小標題＋四個並排的按鈕（跟 Win+P 一樣的順序與字），目前的反白。
+    fn render_modes(&self, projection: Projection, cx: &mut Context<Self>) -> Div {
+        let palette = self.palette;
+        let busy = self.switching.is_some();
+        let mut tiles = div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .gap(px(MODE_GAP))
+            .h(px(MODE_TILE_H))
+            .w_full();
+        for (index, mode) in ProjectionMode::ALL.into_iter().enumerate() {
+            let current = projection.mode == Some(mode);
+            let pending = self.switching == Some(mode);
+            let (bg, fg) = if current || pending {
+                (palette.accent, rgb(0xffffff))
+            } else {
+                (palette.hover, palette.text)
+            };
+            let tile = div()
+                .id(format!("mode-{index}"))
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .justify_center()
+                .h_full()
+                .rounded_md()
+                .bg(bg)
+                .text_xs()
+                .text_color(fg)
+                .truncate()
+                .child(if pending {
+                    "切換中…"
+                } else {
+                    mode.label()
+                });
+            let tile = if busy || current {
+                tile
+            } else {
+                tile.cursor_pointer()
+                    .hover(move |style| style.bg(palette.border))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.choose_mode(mode, window, cx);
+                    }))
+            };
+            tiles = tiles.child(tile);
+        }
+        let mut section = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w_full()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(MODE_LABEL_H))
+                    .text_xs()
+                    .text_color(palette.subtext)
+                    .child("顯示方式"),
+            )
+            .child(tiles);
+        if let Some(error) = self.mode_error.clone() {
+            section = section.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(MENU_ITEM_H))
+                    .text_xs()
+                    .text_color(palette.subtext)
+                    .truncate()
+                    .child(error),
+            );
+        }
+        section.child(divider(palette))
+    }
+
+    /// 最下面一行「更多顯示設定」：開 Windows 的「顯示器」設定頁並收起面板。
+    fn render_more(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let palette = self.palette;
+        div()
+            .id("display-more")
+            .flex()
+            .flex_row()
+            .flex_none()
+            .items_center()
+            .gap(px(GAP))
+            .h(px(FOOTER_H))
+            .w_full()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(move |style| style.bg(palette.hover))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .w(px(ICON_W))
+                    .child(Icon::OpenInNew.render(palette.subtext).text_sm()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .text_color(palette.text)
+                    .child("更多顯示設定"),
+            )
+            .on_click(cx.listener(|_, _, window, _| {
+                crate::tray::open_uri("ms-settings:display");
+                window.remove_window();
+            }))
+    }
+}
+
 impl Drop for DisplayFlyout {
     fn drop(&mut self) {
         if self.changed
@@ -1500,7 +1714,7 @@ impl Drop for DisplayFlyout {
 impl Render for DisplayFlyout {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = self.palette;
-        let root = panel(palette)
+        let mut root = panel(palette)
             .id("display-flyout")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, _| {
@@ -1530,10 +1744,13 @@ impl Render for DisplayFlyout {
                 }),
             )
             .child(header(
-                "亮度",
+                "螢幕",
                 settings_button("display-settings", palette, self.cmd_tx.clone(), cx),
                 palette,
             ));
+        if let Some(projection) = self.projection.filter(|p| p.is_multi()) {
+            root = root.child(self.render_modes(projection, cx));
+        }
 
         let mut list = div()
             .id("monitors")
@@ -1559,6 +1776,9 @@ impl Render for DisplayFlyout {
                     .child(message),
             );
         }
+        // 多台螢幕、而且只有一台是主螢幕時才標（同步顯示時好幾台都算主螢幕，標了沒意義）。
+        let show_primary =
+            self.monitors.len() > 1 && self.monitors.iter().filter(|m| m.primary).count() == 1;
         for monitor in self.monitors.clone() {
             let adjustable = monitor.adjustable();
             let percent = monitor.brightness_percent();
@@ -1603,9 +1823,16 @@ impl Render for DisplayFlyout {
             } else {
                 "—".to_string()
             });
-            list = list.child(row(icon, monitor.name.clone(), control, value, palette));
+            let name = if show_primary && monitor.primary {
+                format!("{} · 主螢幕", monitor.name)
+            } else {
+                monitor.name.clone()
+            };
+            list = list.child(row(icon, name, control, value, palette));
         }
         root.child(list)
+            .child(divider(palette))
+            .child(self.render_more(cx))
     }
 }
 
