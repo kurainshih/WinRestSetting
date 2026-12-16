@@ -24,6 +24,7 @@ use crate::normalize;
 use crate::optimize::{self, ItemState};
 use crate::settings::{self, ScheduleEntry, Settings};
 use crate::startup;
+use crate::taskbar_speed;
 use crate::tools;
 use crate::tray::{TrayCommand, TrayRequest};
 use gpui::{
@@ -926,6 +927,21 @@ impl WinRestApp {
 
     // ---------- 設定分頁的操作 ----------
 
+    fn toggle_net_speed(&mut self) {
+        let enabled = !self.settings.net_speed_taskbar;
+        self.settings.net_speed_taskbar = enabled;
+        self.persist();
+        taskbar_speed::set_enabled(enabled);
+        if let Some(tx) = &self.tray_tx {
+            let _ = tx.send(TrayRequest::SyncNetSpeedCheckbox(enabled));
+        }
+        self.status = if enabled {
+            "已開啟工作列網速。".to_string()
+        } else {
+            "已關閉工作列網速。".to_string()
+        };
+    }
+
     fn toggle_normalize_enabled(&mut self) {
         self.settings.normalize_enabled = !self.settings.normalize_enabled;
         self.persist();
@@ -1520,6 +1536,62 @@ impl WinRestApp {
     }
     fn render_settings_tab(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut column = div().flex().flex_col().gap_3();
+
+        // ---------- 工作列網速 ----------
+        let net_on = self.settings.net_speed_taskbar;
+        let net_problem = taskbar_speed::status().problem;
+        let mut net_card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .bg(rgb(0x232329))
+            .rounded_lg()
+            .child(
+                div()
+                    .text_color(rgb(0xffffff))
+                    .child("工作列網速".to_string()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgb(if net_on { 0x4f8cff } else { 0x2e2e38 }))
+                            .text_color(rgb(0xffffff))
+                            .id("net-speed-toggle")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_net_speed();
+                                cx.notify();
+                            }))
+                            .child(if net_on {
+                                "顯示網速 ✓".to_string()
+                            } else {
+                                "顯示網速".to_string()
+                            }),
+                    )
+                    .child(
+                        div().flex_1().text_sm().text_color(rgb(0x9a9aa3)).child(
+                            "在工作列右下角（通知區域左邊）每秒更新上傳 ↑ 與下載 ↓ 速度；匣選單也可以切換。"
+                                .to_string(),
+                        ),
+                    ),
+            );
+        if net_on && let Some(problem) = net_problem {
+            net_card = net_card.child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0xf0b450))
+                    .child(format!("{problem}，目前改顯示在太陽圖示的游標提示裡。")),
+            );
+        }
+        column = column.child(net_card);
 
         // ---------- 音量正規化 ----------
         let normalize_on = self.settings.normalize_enabled;
