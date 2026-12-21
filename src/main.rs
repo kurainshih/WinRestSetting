@@ -39,6 +39,7 @@ mod battery;
 mod com;
 mod display;
 mod elevate;
+mod fluent;
 mod flyout;
 mod icons;
 mod netspeed;
@@ -155,7 +156,7 @@ fn show_main_window(
         }
         state.opening = true;
     }
-    let bounds = Bounds::centered(None, size(px(760.), px(600.)), cx);
+    let bounds = Bounds::centered(None, size(px(1000.), px(700.)), cx);
     let main_for_build = main.clone();
     let main_for_result = main.clone();
     let task = cx.open_window(

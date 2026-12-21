@@ -91,7 +91,7 @@ fn fraction_from_x(x: Pixels, window_width: Pixels) -> f32 {
 }
 
 /// 滾輪事件換成方向：往上（遠離自己）＝ +1，往下＝ −1，沒有垂直移動＝ 0。
-fn wheel_direction(delta: &ScrollDelta) -> i32 {
+pub(crate) fn wheel_direction(delta: &ScrollDelta) -> i32 {
     let y = match delta {
         ScrollDelta::Lines(p) => p.y,
         ScrollDelta::Pixels(p) => f32::from(p.y),
@@ -218,7 +218,7 @@ impl Icon {
 }
 
 /// 程式圖示的底色（依程式名稱雜湊挑一個，同一個程式每次都同色）。
-fn badge_color(name: &str) -> Rgba {
+pub(crate) fn badge_color(name: &str) -> Rgba {
     const COLORS: [u32; 8] = [
         0x0078d4, 0x8764b8, 0x038387, 0xca5010, 0x498205, 0xc239b3, 0x4f6bed, 0xb146c2,
     ];
@@ -228,7 +228,7 @@ fn badge_color(name: &str) -> Rgba {
 }
 
 /// 程式名稱的第一個字（大寫），當成圖示上的字。
-fn initial(name: &str) -> String {
+pub(crate) fn initial(name: &str) -> String {
     name.trim()
         .chars()
         .find(|c| c.is_alphanumeric())
