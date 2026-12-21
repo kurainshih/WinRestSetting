@@ -1,25 +1,28 @@
-//! GPUI 介面（v0.2）。
+//! GPUI 主視窗（v0.14 起改成 Windows 11「設定」App 的版面）。
 //!
-//! 兩個分頁：
-//! - 音量：主音量＋逐程式音量（EarTrumpet 風格），每個項目有拖曳滑桿、
-//!   − / ＋ 按鈕、靜音切換。
-//! - 螢幕：逐螢幕亮度（Twinkle Tray 風格），每個螢幕有拖曳滑桿與 − / ＋ 按鈕，
-//!   不支援 DDC/CI 與 WMI 的螢幕會標示原因。
+//! - 左側導覽清單：音量、螢幕亮度、設定、最佳化、裝置電量、工具（圖示＋文字，
+//!   選取項目有淡底色與強調色指示條），最下面是「隱藏到系統匣」。
+//! - 右側：頁面標題（最佳化的子頁面用麵包屑「最佳化 › 桌面」）、右上角「重新整理」，
+//!   下面是群組標題＋圓角卡片列；可展開的卡片（程式／螢幕細部設定、亮度排程、
+//!   DNS、下拉型最佳化項目）點標題列展開。
+//! - 亮色／暗色跟著 Windows「應用程式模式」走，元件外觀在 `fluent.rs`。
 //!
-//! 拖曳滑桿的實作方式：滑桿軌道固定在卡片內，左邊距是根容器 padding（16px）
-//! 加卡片 padding（12px）＝ 28px，軌道寬度＝視窗寬度 − 56px；
-//! 滑鼠按下時依點擊位置換算比例，拖曳時由根容器的 mouse move 事件
-//! 持續更新（就算指標移出軌道也繼續跟隨），放開時才把設定寫入磁碟。
-//! 這比在 render 時猜軌道 bounds 可靠，因為 GPUI 的元素 bounds 只在
-//! paint 階段才知道，view 層拿不到。
+//! 拖曳滑桿的實作方式：每個滑桿裡放一個 `canvas`，在 prepaint 階段把軌道的實際
+//! bounds 記到 `slider_bounds`；滑鼠按下時依點擊位置換算比例，拖曳時由根容器的
+//! mouse move 事件持續更新（就算指標移出軌道也繼續跟隨），放開時才把設定寫入磁碟。
+//! 以前是用「視窗寬度減固定邊距」推算軌道位置，版面一改就對不準；改成量實際 bounds
+//! 之後，滑桿放在卡片右邊、頁面捲動都不受影響。
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::mpsc;
 
 use crate::audio::{self, AudioSession, MasterVolume};
-use crate::battery::{self, BatteryDevice};
+use crate::battery::{self, BatteryDevice, DeviceKind as BatteryKind};
 use crate::display::{self, BrightnessSource, Monitor};
 use crate::elevate;
+use crate::fluent::{self, ButtonKind, Glyph, Theme};
 use crate::normalize;
 use crate::optimize::{self, ItemState};
 use crate::settings::{self, ScheduleEntry, Settings};
@@ -28,8 +31,8 @@ use crate::taskbar_speed;
 use crate::tools;
 use crate::tray::{TrayCommand, TrayRequest};
 use gpui::{
-    Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Stateful,
-    Window, div, prelude::*, px, relative, rgb,
+    Bounds, Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, ScrollEvent, Stateful, Window, canvas, div, prelude::*, px,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,29 +45,142 @@ enum Tab {
     Tools,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// 左側導覽清單：分頁、圖示、名稱。
+const NAV_ITEMS: [(Tab, Glyph, &str); 6] = [
+    (Tab::Volume, Glyph::Volume, "音量"),
+    (Tab::Display, Glyph::Brightness, "螢幕亮度"),
+    (Tab::Settings, Glyph::Settings, "設定"),
+    (Tab::Optimize, Glyph::Speed, "最佳化"),
+    (Tab::Battery, Glyph::Battery, "裝置電量"),
+    (Tab::Tools, Glyph::Repair, "工具"),
+];
+
+fn tab_title(tab: Tab) -> &'static str {
+    NAV_ITEMS
+        .iter()
+        .find(|(t, _, _)| *t == tab)
+        .map(|(_, _, name)| *name)
+        .unwrap_or("")
+}
+
+/// 最佳化頁的一個子頁面（Windows 11 設定頁的「點進去」）。
+enum OptGroupKind {
+    /// 自訂項目：分類＋要顯示的小節（依序）。
+    Customize {
+        category: &'static str,
+        sections: &'static [&'static str],
+    },
+    /// 最佳化項目：第幾批。
+    Batch(u8),
+}
+
+struct OptGroup {
+    title: &'static str,
+    glyph: Glyph,
+    kind: OptGroupKind,
+}
+
+/// 最佳化頁的子頁面清單。自訂：Desktop（桌面圖示／桌面行為）、Preferences（工作列／外觀／
+/// 檔案總管）、Gaming（遊戲設定／輸入／顯示）、SystemFeatures（輸入／開機／網路／開發人員／電源）；
+/// 最佳化：第 3～7 批。
+const OPT_GROUPS: [OptGroup; 9] = [
+    OptGroup {
+        title: "桌面",
+        glyph: Glyph::Monitor,
+        kind: OptGroupKind::Customize {
+            category: "Desktop",
+            sections: &["桌面圖示", "桌面行為"],
+        },
+    },
+    OptGroup {
+        title: "喜好設定",
+        glyph: Glyph::Personalize,
+        kind: OptGroupKind::Customize {
+            category: "Preferences",
+            sections: &["工作列", "外觀", "檔案總管"],
+        },
+    },
+    OptGroup {
+        title: "遊戲",
+        glyph: Glyph::Game,
+        kind: OptGroupKind::Customize {
+            category: "Gaming",
+            sections: &["遊戲設定", "輸入", "顯示"],
+        },
+    },
+    OptGroup {
+        title: "系統功能",
+        glyph: Glyph::System,
+        kind: OptGroupKind::Customize {
+            category: "SystemFeatures",
+            sections: &["輸入", "開機", "網路", "開發人員", "電源"],
+        },
+    },
+    OptGroup {
+        title: "第 3 批 · 安全",
+        glyph: Glyph::Shield,
+        kind: OptGroupKind::Batch(3),
+    },
+    OptGroup {
+        title: "第 4 批 · 中等",
+        glyph: Glyph::Speed,
+        kind: OptGroupKind::Batch(4),
+    },
+    OptGroup {
+        title: "第 5 批 · 高風險",
+        glyph: Glyph::Warning,
+        kind: OptGroupKind::Batch(5),
+    },
+    OptGroup {
+        title: "第 6 批 · 安全",
+        glyph: Glyph::Shield,
+        kind: OptGroupKind::Batch(6),
+    },
+    OptGroup {
+        title: "第 7 批 · 中等",
+        glyph: Glyph::Speed,
+        kind: OptGroupKind::Batch(7),
+    },
+];
+
+/// 最佳化項目的原分類（id → 中文名稱），子頁面依這個順序分組。
+const OPT_CATEGORIES: [(&str, &str); 7] = [
+    ("AI", "AI"),
+    ("BloatwareAndServices", "臃腫軟體與服務"),
+    ("Gpu", "顯示卡"),
+    ("PowerManagement", "電源管理"),
+    ("SecurityAndPrivacy", "安全性與隱私"),
+    ("UserExperience", "使用者體驗"),
+    ("Performance", "效能"),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum DragKind {
     Master,
     Session,
     Monitor,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct DragTarget {
     kind: DragKind,
     index: usize,
 }
 
-/// 滑桿軌道在視窗座標中的左邊距（根容器 padding 16px ＋ 卡片 padding 12px），
-/// 軌道寬度＝視窗寬度 − 2 × 28px。
-const TRACK_INSET: f32 = 28.0;
+/// 每個滑桿軌道上一次畫出來的位置（視窗座標），prepaint 時更新。
+type SliderBounds = Rc<RefCell<HashMap<DragTarget, Bounds<Pixels>>>>;
 
-fn fraction_from_position(position_x: Pixels, window_width: Pixels) -> f32 {
-    let width = window_width - px(TRACK_INSET * 2.0);
-    if width <= px(0.) {
-        return 0.0;
+/// 滑鼠 x 座標換成滑桿比例（0～1）；該滑桿還沒畫過就回傳 None。
+fn fraction_in(map: &SliderBounds, target: DragTarget, x: Pixels) -> Option<f32> {
+    let bounds = *map.borrow().get(&target)?;
+    fraction_in_bounds(bounds, x)
+}
+
+fn fraction_in_bounds(bounds: Bounds<Pixels>, x: Pixels) -> Option<f32> {
+    if bounds.size.width <= px(0.) {
+        return None;
     }
-    ((position_x - px(TRACK_INSET)) / width).clamp(0.0, 1.0)
+    Some(((x - bounds.origin.x) / bounds.size.width).clamp(0.0, 1.0))
 }
 
 fn pct(volume: f32) -> String {
@@ -81,6 +197,12 @@ fn cycle_step(current: u32, direction: i32) -> u32 {
 
 pub struct WinRestApp {
     tab: Tab,
+    /// 最佳化頁目前打開的子頁面（`OPT_GROUPS` 的 index）；None＝最佳化首頁。
+    opt_page: Option<usize>,
+    /// 已展開的卡片（key 例如 `proc:chrome.exe`、`sched:<id>`、`choice:<id>`、`dns`）。
+    expanded: HashSet<String>,
+    /// 每個滑桿軌道上一次畫出來的位置，拖曳時換算比例用。
+    slider_bounds: SliderBounds,
     master: Option<MasterVolume>,
     sessions: Vec<AudioSession>,
     monitors: Vec<Monitor>,
@@ -199,17 +321,6 @@ fn apply_saved_now() -> String {
     }
     parts
 }
-
-fn step_button(label: &str) -> Div {
-    div()
-        .px_3()
-        .py_1()
-        .bg(rgb(0x2e2e38))
-        .rounded_md()
-        .text_color(rgb(0xe8e8ea))
-        .child(label.to_string())
-}
-
 impl WinRestApp {
     pub fn new(
         tray_tx: Option<mpsc::Sender<TrayRequest>>,
@@ -217,6 +328,9 @@ impl WinRestApp {
     ) -> Self {
         let mut app = Self {
             tab: Tab::Volume,
+            opt_page: None,
+            expanded: HashSet::new(),
+            slider_bounds: Rc::new(RefCell::new(HashMap::new())),
             master: None,
             sessions: Vec::new(),
             monitors: Vec::new(),
@@ -520,27 +634,6 @@ impl WinRestApp {
         }
     }
 
-    /// 下拉型項目的下一個選項。目前狀態認不出來（不是任何一個選項）時從第一個開始，
-    /// 不要跳過第一個（休眠模式以前第一下就直接跳到「全關」）。
-    fn next_choice(&self, id: &str, len: usize) -> usize {
-        match self.optimize_choices.get(id).copied().flatten() {
-            Some(current) => (current + 1) % len,
-            None => 0,
-        }
-    }
-
-    /// 循環切換一個下拉型最佳化項目（休眠模式：點一下換下一個選項）。
-    fn cycle_optimize_choice(&mut self, id: &str) {
-        let Some(item) = optimize::optimize_item_by_id(id) else {
-            return;
-        };
-        if item.choice_options.is_empty() {
-            return;
-        }
-        let next = self.next_choice(id, item.choice_options.len());
-        self.apply_optimize_with_elevation(id, true, Some(next));
-    }
-
     /// 套用最佳化項目；需提權且目前無管理員權限時走 UAC 提權重啟自己執行。
     fn apply_optimize_with_elevation(&mut self, id: &str, on: bool, choice: Option<usize>) {
         // 第一次套用前提示建立系統還原點（只提示一次，與自訂共用）。
@@ -597,19 +690,6 @@ impl WinRestApp {
     fn toggle_customize(&mut self, id: &str) {
         let current = self.toggle_current(id);
         self.apply_customize_with_elevation(id, !current, None);
-    }
-
-    /// 循環切換一個下拉型自訂項目（點一下換下一個選項）。
-    fn cycle_customize_choice(&mut self, id: &str) {
-        let Some(item) = optimize::item_by_id(id) else {
-            return;
-        };
-        let options = item.active_options();
-        if options.is_empty() {
-            return;
-        }
-        let next = self.next_choice(id, options.len());
-        self.apply_customize_with_elevation(id, true, Some(next));
     }
 
     /// 套用自訂項目；需提權且目前無管理員權限時走 UAC 提權重啟自己執行。
@@ -841,61 +921,6 @@ impl WinRestApp {
         let step = settings::monitor_step(&self.settings, &monitor.id) as i32;
         let next = (monitor.brightness_percent() as i32 + step * direction).clamp(0, 100) as u32;
         self.set_monitor_value(index, next, true);
-    }
-
-    /// 拖曳滑桿：外層是 22px 高的點擊區，內層是 10px 高的軌道，
-    /// 填滿部分右端有一顆圓形把手。
-    fn slider(
-        &self,
-        cx: &mut Context<Self>,
-        target: DragTarget,
-        fraction: f32,
-        color: u32,
-    ) -> Stateful<Div> {
-        let fraction = fraction.clamp(0.0, 1.0);
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .h(px(22.))
-            .w_full()
-            .id(format!("slider-{target:?}"))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    let fraction =
-                        fraction_from_position(event.position.x, window.bounds().size.width);
-                    this.begin_drag(target, fraction);
-                    cx.notify();
-                }),
-            )
-            .child(
-                div()
-                    .relative()
-                    .h(px(10.))
-                    .w_full()
-                    .bg(rgb(0x33333d))
-                    .rounded_md()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .justify_end()
-                            .items_center()
-                            .h_full()
-                            .w(relative(fraction))
-                            .bg(rgb(color))
-                            .rounded_md()
-                            .child(
-                                div()
-                                    .w(px(14.))
-                                    .h(px(14.))
-                                    .mr(px(-7.))
-                                    .bg(rgb(0xffffff))
-                                    .rounded_full(),
-                            ),
-                    ),
-            )
     }
 
     fn toggle_startup(&mut self) {
@@ -1140,557 +1165,622 @@ impl WinRestApp {
         self.persist();
     }
 
-    fn render_header(&self, cx: &mut Context<Self>) -> Div {
-        let volume_active = self.tab == Tab::Volume;
-        let display_active = self.tab == Tab::Display;
+    // ---------- 介面小工具（把外觀元件接上點擊行為） ----------
+
+    fn toggle_expanded(&mut self, key: &str) {
+        if !self.expanded.remove(key) {
+            self.expanded.insert(key.to_string());
+        }
+    }
+
+    /// 切換分頁（左側導覽清單）。
+    fn select_tab(&mut self, tab: Tab) {
+        self.tab = tab;
+        self.opt_page = None;
+        match tab {
+            Tab::Optimize => self.refresh_optimize(),
+            Tab::Battery => self.refresh_battery(),
+            Tab::Tools => self.refresh_tools(),
+            _ => {}
+        }
+    }
+
+    /// 開關：點一下呼叫 `f`。
+    fn switch(
+        &self,
+        t: Theme,
+        cx: &mut Context<Self>,
+        id: String,
+        state: Option<bool>,
+        f: impl Fn(&mut Self) + 'static,
+    ) -> Stateful<Div> {
+        fluent::toggle_switch(t, state)
+            .id(id)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                f(this);
+                cx.notify();
+            }))
+    }
+
+    /// 按鈕：點一下呼叫 `f`。
+    fn button(
+        &self,
+        t: Theme,
+        cx: &mut Context<Self>,
+        id: String,
+        label: impl Into<String>,
+        kind: ButtonKind,
+        f: impl Fn(&mut Self) + 'static,
+    ) -> Stateful<Div> {
+        fluent::button(t, label, kind)
+            .id(id)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                f(this);
+                cx.notify();
+            }))
+    }
+
+    /// 數字微調 [−] 數值 [＋]：按 − 呼叫 `f(-1)`、按 ＋ 呼叫 `f(1)`。
+    fn stepper(
+        &self,
+        t: Theme,
+        cx: &mut Context<Self>,
+        id: String,
+        value: String,
+        value_width: f32,
+        f: impl Fn(&mut Self, i32) + 'static,
+    ) -> Div {
+        let f = Rc::new(f);
+        let f_up = f.clone();
         div()
             .flex()
             .flex_row()
             .items_center()
-            .gap_3()
+            .gap(px(8.))
             .child(
-                div()
-                    .text_lg()
-                    .text_color(rgb(0xffffff))
-                    .child("WinRestSetting".to_string()),
-            )
-            .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(if volume_active { 0x4f8cff } else { 0x2e2e38 }))
-                    .text_color(rgb(0xffffff))
-                    .id("tab-volume")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.tab = Tab::Volume;
+                fluent::step_box(t)
+                    .id(format!("{id}-down"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        f(this, -1);
                         cx.notify();
                     }))
-                    .child("音量".to_string()),
+                    .child("−"),
             )
+            .child(fluent::value_text(t, value, value_width).justify_center())
             .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(if display_active { 0x4f8cff } else { 0x2e2e38 }))
-                    .text_color(rgb(0xffffff))
-                    .id("tab-display")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.tab = Tab::Display;
+                fluent::step_box(t)
+                    .id(format!("{id}-up"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        f_up(this, 1);
                         cx.notify();
                     }))
-                    .child("螢幕亮度".to_string()),
-            )
-            .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(if self.tab == Tab::Settings {
-                        0x4f8cff
-                    } else {
-                        0x2e2e38
-                    }))
-                    .text_color(rgb(0xffffff))
-                    .id("tab-settings")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.tab = Tab::Settings;
-                        cx.notify();
-                    }))
-                    .child("設定".to_string()),
-            )
-            .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(if self.tab == Tab::Optimize {
-                        0x4f8cff
-                    } else {
-                        0x2e2e38
-                    }))
-                    .text_color(rgb(0xffffff))
-                    .id("tab-optimize")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.tab = Tab::Optimize;
-                        this.refresh_optimize();
-                        cx.notify();
-                    }))
-                    .child("最佳化".to_string()),
-            )
-            .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(if self.tab == Tab::Battery {
-                        0x4f8cff
-                    } else {
-                        0x2e2e38
-                    }))
-                    .text_color(rgb(0xffffff))
-                    .id("tab-battery")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.tab = Tab::Battery;
-                        this.refresh_battery();
-                        cx.notify();
-                    }))
-                    .child("裝置電量".to_string()),
-            )
-            .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(if self.tab == Tab::Tools {
-                        0x4f8cff
-                    } else {
-                        0x2e2e38
-                    }))
-                    .text_color(rgb(0xffffff))
-                    .id("tab-tools")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.tab = Tab::Tools;
-                        this.refresh_tools();
-                        cx.notify();
-                    }))
-                    .child("工具".to_string()),
-            )
-            .child(div().flex_1().child("".to_string()))
-            .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(0x2e2e38))
-                    .text_color(rgb(0xe8e8ea))
-                    .id("refresh")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.refresh();
-                        cx.notify();
-                    }))
-                    .child("重新整理".to_string()),
-            )
-            .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(if self.startup_enabled {
-                        0x4f8cff
-                    } else {
-                        0x2e2e38
-                    }))
-                    .text_color(rgb(0xffffff))
-                    .id("startup-toggle")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_startup();
-                        cx.notify();
-                    }))
-                    .child(if self.startup_enabled {
-                        "開機啟動 ✓".to_string()
-                    } else {
-                        "開機啟動".to_string()
-                    }),
-            )
-            .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(0x2e2e38))
-                    .text_color(rgb(0xe8e8ea))
-                    .id("hide-to-tray")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.hide_to_tray();
-                        cx.notify();
-                    }))
-                    .child("隱藏到系統匣".to_string()),
+                    .child("＋"),
             )
     }
 
-    fn render_volume_tab(&self, cx: &mut Context<Self>) -> Div {
-        let mut column = div().flex().flex_col().gap_3();
-        if let Some(master) = &self.master {
-            let muted_label = if master.muted {
-                "取消靜音"
-            } else {
-                "靜音"
-            };
-            let volume = master.volume;
-            column = column.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_3()
-                    .bg(rgb(0x232329))
-                    .rounded_lg()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_color(rgb(0xffffff))
-                                    .child(format!("主音量 · {}", master.device_name)),
-                            )
-                            .child(div().text_color(rgb(0xe8e8ea)).child(if master.muted {
-                                "已靜音".to_string()
-                            } else {
-                                pct(volume)
-                            }))
-                            .child(step_button("−").id("master-down").on_click(cx.listener(
-                                |this, _, _, cx| {
-                                    this.adjust_master(-0.05);
-                                    cx.notify();
-                                },
-                            )))
-                            .child(step_button("＋").id("master-up").on_click(cx.listener(
-                                |this, _, _, cx| {
-                                    this.adjust_master(0.05);
-                                    cx.notify();
-                                },
-                            )))
-                            .child(step_button(muted_label).id("master-mute").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.toggle_master_mute();
-                                    cx.notify();
-                                }),
-                            )),
-                    )
-                    .child(self.slider(
-                        cx,
-                        DragTarget {
-                            kind: DragKind::Master,
-                            index: 0,
-                        },
-                        volume,
-                        0x4f8cff,
-                    )),
-            );
-        }
-        for (index, session) in self.sessions.iter().enumerate() {
-            let muted_label = if session.muted {
-                "取消靜音"
-            } else {
-                "靜音"
-            };
-            let title = if session.is_system_sounds {
-                format!("{}（系統音效）", session.name)
-            } else {
-                format!(
-                    "{} · {} (PID {})",
-                    session.name, session.process_name, session.process_id
+    /// 可展開卡片的標題列：點整列展開／收合。
+    #[allow(clippy::too_many_arguments)]
+    fn expander_header(
+        &self,
+        t: Theme,
+        cx: &mut Context<Self>,
+        key: String,
+        leading: Option<Div>,
+        title: impl IntoElement,
+        desc: Option<String>,
+        summary: Option<String>,
+    ) -> Stateful<Div> {
+        let expanded = self.expanded.contains(&key);
+        let id = format!("expander-{key}");
+        fluent::row_inner(
+            t,
+            leading,
+            title,
+            desc,
+            fluent::expander_trailing(t, summary, expanded),
+        )
+        .id(id)
+        .cursor_pointer()
+        .hover(move |s| s.bg(t.card_hover))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.toggle_expanded(&key);
+            cx.notify();
+        }))
+    }
+
+    /// 展開卡片裡的一個單選項目（圓圈＋文字），點一下呼叫 `f`。
+    fn radio_row(
+        &self,
+        t: Theme,
+        cx: &mut Context<Self>,
+        id: String,
+        label: &str,
+        selected: bool,
+        f: impl Fn(&mut Self) + 'static,
+    ) -> Stateful<Div> {
+        div()
+            .id(id)
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(12.))
+            .min_h(px(44.))
+            .pl(px(fluent::CARD_INDENT))
+            .pr(px(fluent::CARD_PAD_X))
+            .border_t_1()
+            .border_color(t.divider)
+            .cursor_pointer()
+            .hover(move |s| s.bg(t.card_hover))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                f(this);
+                cx.notify();
+            }))
+            .child(fluent::radio(t, selected))
+            .child(div().text_sm().text_color(t.text).child(label.to_string()))
+    }
+
+    /// Windows 11 風格的滑桿（寬 200）：按下開始拖曳、滾輪微調。
+    /// 軌道實際位置由裡面的 canvas 在 prepaint 時量出來。
+    fn slider(
+        &self,
+        t: Theme,
+        cx: &mut Context<Self>,
+        target: DragTarget,
+        fraction: f32,
+        enabled: bool,
+    ) -> Stateful<Div> {
+        let bounds_for_down = self.slider_bounds.clone();
+        let bounds_for_paint = self.slider_bounds.clone();
+        div()
+            .id(format!("slider-{target:?}"))
+            .relative()
+            .flex()
+            .flex_none()
+            .flex_row()
+            .items_center()
+            .w(px(fluent::SLIDER_W))
+            .h(px(32.))
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
+                    if let Some(fraction) = fraction_in(&bounds_for_down, target, event.position.x)
+                    {
+                        this.begin_drag(target, fraction);
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_scroll(cx.listener(move |this, event: &ScrollEvent, _window, cx| {
+                let direction = crate::flyout::wheel_direction(&event.delta);
+                if direction == 0 {
+                    return;
+                }
+                match target.kind {
+                    DragKind::Master => this.adjust_master(0.05 * direction as f32),
+                    DragKind::Session => this.adjust_session(target.index, direction),
+                    DragKind::Monitor => this.adjust_monitor(target.index, direction),
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .child(fluent::slider_track(t, fraction, enabled))
+            .child(
+                canvas(
+                    move |bounds, _window, _cx| {
+                        bounds_for_paint.borrow_mut().insert(target, bounds);
+                    },
+                    |_, _, _, _| {},
                 )
-            };
-            let volume = session.volume;
-            let muted = session.muted;
-            column = column.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_3()
-                    .bg(rgb(0x232329))
-                    .rounded_lg()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_3()
-                            .child(div().flex_1().text_color(rgb(0xe8e8ea)).child(title))
-                            .child(div().text_color(rgb(0x9a9aa3)).child(if muted {
-                                "已靜音".to_string()
-                            } else {
-                                pct(volume)
-                            }))
-                            .child(
-                                step_button("−")
-                                    .id(format!("session-{index}-down"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.adjust_session(index, -1);
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                step_button("＋")
-                                    .id(format!("session-{index}-up"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.adjust_session(index, 1);
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                step_button(muted_label)
-                                    .id(format!("session-{index}-mute"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.toggle_session_mute(index);
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .child(self.slider(
-                        cx,
-                        DragTarget {
-                            kind: DragKind::Session,
-                            index,
-                        },
-                        volume,
-                        0x3fb27f,
-                    )),
-            );
-        }
-        if self.sessions.is_empty() {
-            column = column.child(
-                div()
-                    .text_color(rgb(0x9a9aa3))
-                    .child("目前沒有正在發聲的程式。播放音樂或影片後按「重新整理」。".to_string()),
-            );
-        }
-        column.child(
-            div()
-                .text_sm()
-                .text_color(rgb(0x9a9aa3))
-                .child(
-                    "全域快捷鍵：Ctrl+Alt+↑/↓ 音量 · Ctrl+Alt+M 靜音 · Ctrl+Alt+Shift+↑/↓ 亮度（僅 Windows）。"
-                        .to_string(),
-                ),
-        )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
     }
 
-    fn render_display_tab(&self, cx: &mut Context<Self>) -> Div {
-        let mut column = div().flex().flex_col().gap_3();
-        for (index, monitor) in self.monitors.iter().enumerate() {
-            let percent = monitor.brightness_percent();
-            let adjustable = monitor.adjustable();
-            let source_label = match monitor.source {
-                BrightnessSource::Wmi => " · WMI",
-                BrightnessSource::Ddc => "",
-            };
-            let name = format!("{}{}", monitor.name, source_label);
-            column = column.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_3()
-                    .bg(rgb(0x232329))
-                    .rounded_lg()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_3()
-                            .child(div().flex_1().text_color(rgb(0xe8e8ea)).child(name))
-                            .child(div().text_color(rgb(0x9a9aa3)).child(if adjustable {
-                                format!("{percent}%")
-                            } else {
-                                "不支援".to_string()
-                            }))
-                            .child(
-                                step_button("−")
-                                    .id(format!("monitor-{index}-down"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.adjust_monitor(index, -1);
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                step_button("＋")
-                                    .id(format!("monitor-{index}-up"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.adjust_monitor(index, 1);
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .child(self.slider(
-                        cx,
-                        DragTarget {
-                            kind: DragKind::Monitor,
-                            index,
-                        },
-                        percent as f32 / 100.0,
-                        0xffb020,
-                    )),
-            );
-        }
-        if self.monitors.is_empty() {
-            column = column.child(
-                div()
-                    .text_color(rgb(0x9a9aa3))
-                    .child("找不到螢幕。".to_string()),
-            );
-        }
-        column.child(
-            div().text_sm().text_color(rgb(0x9a9aa3)).child(
-                "亮度優先走 DDC/CI（VCP 0x10）；不支援 DDC/CI 的內建螢幕改走 WMI。\
-                    拖曳滑桿可直接調整，− / ＋ 按鈕微調 5%。\
-                    全域快捷鍵：Ctrl+Alt+Shift+↑/↓ 亮度（僅 Windows）。"
-                    .to_string(),
-            ),
-        )
+    /// 音量卡片右邊：靜音按鈕、數字、滑桿（跟 Windows 11 音效頁的「音量」一樣）。
+    fn volume_control(
+        &self,
+        t: Theme,
+        cx: &mut Context<Self>,
+        target: DragTarget,
+        volume: f32,
+        muted: bool,
+        on_mute: impl Fn(&mut Self) + 'static,
+    ) -> Div {
+        let glyph = if muted { Glyph::Mute } else { Glyph::Volume };
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                fluent::icon_button(t, glyph, t.text)
+                    .id(format!("mute-{target:?}"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        on_mute(this);
+                        cx.notify();
+                    })),
+            )
+            .child(fluent::value_text(
+                t,
+                if muted {
+                    "靜音".to_string()
+                } else {
+                    format!("{}", (volume * 100.0).round() as u32)
+                },
+                32.0,
+            ))
+            .child(self.slider(t, cx, target, volume, !muted))
     }
-    fn render_settings_tab(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let mut column = div().flex().flex_col().gap_3();
 
-        // ---------- 工作列網速 ----------
-        let net_on = self.settings.net_speed_taskbar;
-        let net_problem = taskbar_speed::status().problem;
-        let mut net_card = div()
+    // ---------- 版面 ----------
+
+    fn render_nav(&self, t: Theme, cx: &mut Context<Self>) -> Div {
+        let mut nav = div()
             .flex()
             .flex_col()
-            .gap_2()
-            .p_3()
-            .bg(rgb(0x232329))
-            .rounded_lg()
-            .child(
-                div()
-                    .text_color(rgb(0xffffff))
-                    .child("工作列網速".to_string()),
-            )
+            .flex_none()
+            .w(px(fluent::NAV_WIDTH))
+            .h_full()
+            .px(px(12.))
+            .pt(px(16.))
+            .pb(px(12.))
+            .gap(px(4.))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_3()
+                    .gap(px(12.))
+                    .px(px(16.))
+                    .pb(px(16.))
+                    .child(fluent::icon(Glyph::Settings, t.accent))
                     .child(
                         div()
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(if net_on { 0x4f8cff } else { 0x2e2e38 }))
-                            .text_color(rgb(0xffffff))
-                            .id("net-speed-toggle")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_net_speed();
-                                cx.notify();
-                            }))
-                            .child(if net_on {
-                                "顯示網速 ✓".to_string()
-                            } else {
-                                "顯示網速".to_string()
-                            }),
-                    )
-                    .child(
-                        div().flex_1().text_sm().text_color(rgb(0x9a9aa3)).child(
-                            "在工作列右下角（通知區域左邊）每秒更新上傳 ↑ 與下載 ↓ 速度；匣選單也可以切換。"
-                                .to_string(),
-                        ),
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(t.text)
+                                    .child("WinRestSetting"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(t.text_secondary)
+                                    .child(format!("版本 {}", env!("CARGO_PKG_VERSION"))),
+                            ),
                     ),
             );
-        if net_on && let Some(problem) = net_problem {
-            net_card = net_card.child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(0xf0b450))
-                    .child(format!("{problem}，目前改顯示在太陽圖示的游標提示裡。")),
+        for (tab, glyph, label) in NAV_ITEMS {
+            nav = nav.child(
+                fluent::nav_item(t, glyph, label, self.tab == tab)
+                    .id(format!("nav-{label}"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select_tab(tab);
+                        cx.notify();
+                    })),
             );
         }
-        column = column.child(net_card);
+        nav.child(div().flex_1()).child(
+            fluent::nav_item(t, Glyph::Minimize, "隱藏到系統匣", false)
+                .id("hide-to-tray")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.hide_to_tray();
+                    cx.notify();
+                })),
+        )
+    }
 
-        // ---------- 音量正規化 ----------
-        let normalize_on = self.settings.normalize_enabled;
-        let target_pct = (self.settings.normalize_target * 100.0).round() as u32;
-        column =
-            column.child(
+    /// 頁面標題列：標題（子頁面是麵包屑）＋右邊「重新整理」。
+    fn render_page_header(&self, t: Theme, cx: &mut Context<Self>) -> Div {
+        let title: Div = match (self.tab, self.opt_page.and_then(|i| OPT_GROUPS.get(i))) {
+            (Tab::Optimize, Some(group)) => div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(12.))
+                .child(
+                    fluent::page_title(t, tab_title(Tab::Optimize))
+                        .text_color(t.text_secondary)
+                        .id("breadcrumb-optimize")
+                        .cursor_pointer()
+                        .hover(move |s| s.text_color(t.text))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.opt_page = None;
+                            cx.notify();
+                        })),
+                )
+                .child(fluent::icon(Glyph::ChevronRight, t.text_secondary).text_size(px(14.)))
+                .child(fluent::page_title(t, group.title)),
+            _ => fluent::page_title(t, tab_title(self.tab)),
+        };
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(16.))
+            .px(px(40.))
+            .pt(px(28.))
+            .pb(px(12.))
+            .child(div().flex_1().min_w_0().child(title))
+            .child(self.button(
+                t,
+                cx,
+                "refresh".to_string(),
+                "重新整理",
+                ButtonKind::Standard,
+                |this| this.refresh(),
+            ))
+    }
+
+    // ---------- 音量 ----------
+
+    fn render_volume_page(&self, t: Theme, cx: &mut Context<Self>) -> Div {
+        let mut page = div().flex().flex_col();
+
+        page = page.child(fluent::group_header(t, "輸出"));
+        let master_card = match &self.master {
+            Some(master) => fluent::card_row(
+                t,
+                Some(Glyph::Speaker),
+                "主音量",
+                Some(master.device_name.clone()),
+                self.volume_control(
+                    t,
+                    cx,
+                    DragTarget {
+                        kind: DragKind::Master,
+                        index: 0,
+                    },
+                    master.volume,
+                    master.muted,
+                    |this| this.toggle_master_mute(),
+                ),
+            ),
+            None => fluent::card_row(
+                t,
+                Some(Glyph::Speaker),
+                "找不到輸出裝置",
+                Some("確認喇叭或耳機已連接，再按「重新整理」。".to_string()),
+                div(),
+            ),
+        };
+        page = page.child(fluent::group().child(master_card));
+
+        page = page.child(fluent::group_header(t, "應用程式"));
+        let mut apps = fluent::group();
+        for (index, session) in self.sessions.iter().enumerate() {
+            let (leading, desc) = if session.is_system_sounds {
+                (fluent::icon(Glyph::Speaker, t.text), "系統音效".to_string())
+            } else {
+                (
+                    fluent::app_badge(&session.name),
+                    format!("{} · PID {}", session.process_name, session.process_id),
+                )
+            };
+            apps = apps.child(fluent::card_shell(t).child(fluent::row_inner(
+                t,
+                Some(leading),
+                session.name.clone(),
+                Some(desc),
+                self.volume_control(
+                    t,
+                    cx,
+                    DragTarget {
+                        kind: DragKind::Session,
+                        index,
+                    },
+                    session.volume,
+                    session.muted,
+                    move |this| this.toggle_session_mute(index),
+                ),
+            )));
+        }
+        if self.sessions.is_empty() {
+            apps = apps.child(fluent::card_row(
+                t,
+                Some(Glyph::Info),
+                "目前沒有正在發聲的程式",
+                Some("播放音樂或影片後按右上角的「重新整理」。".to_string()),
+                div(),
+            ));
+        }
+        page.child(apps).child(fluent::caption(
+            t,
+            "滑鼠滾輪也可以微調。全域快捷鍵：Ctrl+Alt+↑/↓ 音量 · Ctrl+Alt+M 靜音 · \
+             Ctrl+Alt+Shift+↑/↓ 亮度（僅 Windows）。",
+        ))
+    }
+
+    // ---------- 螢幕亮度 ----------
+
+    fn render_display_page(&self, t: Theme, cx: &mut Context<Self>) -> Div {
+        let mut list = fluent::group();
+        for (index, monitor) in self.monitors.iter().enumerate() {
+            let percent = monitor.brightness_percent();
+            let adjustable = monitor.adjustable();
+            let mut desc = if !adjustable {
+                "不支援 DDC/CI 也不支援 WMI，無法調整".to_string()
+            } else {
+                match monitor.source {
+                    BrightnessSource::Ddc => "DDC/CI".to_string(),
+                    BrightnessSource::Wmi => "內建螢幕（WMI）".to_string(),
+                }
+            };
+            if monitor.primary {
+                desc.push_str(" · 主螢幕");
+            }
+            let control = div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(32.))
+                        .child(fluent::icon(Glyph::Brightness, t.text_secondary)),
+                )
+                .child(fluent::value_text(
+                    t,
+                    if adjustable {
+                        percent.to_string()
+                    } else {
+                        "—".to_string()
+                    },
+                    32.0,
+                ))
+                .child(self.slider(
+                    t,
+                    cx,
+                    DragTarget {
+                        kind: DragKind::Monitor,
+                        index,
+                    },
+                    percent as f32 / 100.0,
+                    adjustable,
+                ));
+            list = list.child(fluent::card_row(
+                t,
+                Some(Glyph::Monitor),
+                monitor.name.clone(),
+                Some(desc),
+                control,
+            ));
+        }
+        if self.monitors.is_empty() {
+            list = list.child(fluent::card_row(
+                t,
+                Some(Glyph::Info),
+                "找不到螢幕",
+                None,
+                div(),
+            ));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .child(fluent::group_header(t, "亮度"))
+            .child(list)
+            .child(fluent::caption(
+                t,
+                "亮度優先走 DDC/CI（VCP 0x10）；不支援 DDC/CI 的內建螢幕改走 WMI。\
+                 拖曳滑桿直接調整，滑鼠滾輪依「設定」頁的步進微調。\
+                 全域快捷鍵：Ctrl+Alt+Shift+↑/↓ 亮度（僅 Windows）。",
+            ))
+    }
+
+    // ---------- 設定 ----------
+
+    fn render_settings_page(&self, t: Theme, cx: &mut Context<Self>) -> Div {
+        let mut page = div().flex().flex_col();
+
+        // ---------- 一般 ----------
+        let net_on = self.settings.net_speed_taskbar;
+        let mut net_card = fluent::card_shell(t).child(fluent::row_inner(
+            t,
+            Some(fluent::icon(Glyph::Globe, t.text)),
+            "工作列網速",
+            Some("在通知區域左邊每秒更新上傳 ↑ 與下載 ↓ 速度；匣選單也可以切換。".to_string()),
+            self.switch(t, cx, "net-speed-toggle".into(), Some(net_on), |this| {
+                this.toggle_net_speed()
+            }),
+        ));
+        if net_on && let Some(problem) = taskbar_speed::status().problem {
+            net_card = net_card.child(
                 div()
                     .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_3()
-                    .bg(rgb(0x232329))
-                    .rounded_lg()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .pl(px(fluent::CARD_INDENT))
+                    .pr(px(fluent::CARD_PAD_X))
+                    .pb(px(12.))
+                    .child(fluent::small_icon(Glyph::Warning, t.warning))
                     .child(
                         div()
-                            .text_color(rgb(0xffffff))
-                            .child("音量正規化".to_string()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgb(if normalize_on { 0x4f8cff } else { 0x2e2e38 }))
-                                    .text_color(rgb(0xffffff))
-                                    .id("normalize-toggle")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.toggle_normalize_enabled();
-                                        cx.notify();
-                                    }))
-                                    .child(if normalize_on {
-                                        "自動正規化 ✓".to_string()
-                                    } else {
-                                        "自動正規化".to_string()
-                                    }),
-                            )
-                            .child(
-                                div().flex_1().text_sm().text_color(rgb(0x9a9aa3)).child(
-                                    "開啟後每秒依峰值微調已開啟的程式音量，讓各程式響度趨近一致。"
-                                        .to_string(),
-                                ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .text_color(rgb(0xe8e8ea))
-                                    .child("目標峰值".to_string()),
-                            )
-                            .child(step_button("−").id("normalize-target-down").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.adjust_normalize_target(-1);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(
-                                div()
-                                    .text_color(rgb(0xe8e8ea))
-                                    .child(format!("{target_pct}%")),
-                            )
-                            .child(step_button("＋").id("normalize-target-up").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.adjust_normalize_target(1);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(
-                                div()
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgb(0x2e2e38))
-                                    .text_color(rgb(0xe8e8ea))
-                                    .id("normalize-now")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.normalize_all_now();
-                                        cx.notify();
-                                    }))
-                                    .child("一鍵正規化：全部設為主音量".to_string()),
-                            ),
+                            .text_xs()
+                            .text_color(t.warning)
+                            .child(format!("{problem}，目前改顯示在太陽圖示的游標提示裡。")),
                     ),
             );
+        }
+        page = page.child(fluent::group_header(t, "一般")).child(
+            fluent::group()
+                .child(fluent::card_row(
+                    t,
+                    Some(Glyph::Power),
+                    "開機時自動啟動",
+                    Some("登入 Windows 後自動常駐在系統匣。".to_string()),
+                    self.switch(
+                        t,
+                        cx,
+                        "startup-toggle".into(),
+                        Some(self.startup_enabled),
+                        |this| this.toggle_startup(),
+                    ),
+                ))
+                .child(net_card),
+        );
 
-        // ---------- 程式細部設定 ----------
+        // ---------- 音量正規化 ----------
+        let target_pct = (self.settings.normalize_target * 100.0).round() as u32;
+        page = page.child(fluent::group_header(t, "音量正規化")).child(
+            fluent::group().child(
+                fluent::card_shell(t)
+                    .child(fluent::row_inner(
+                        t,
+                        Some(fluent::icon(Glyph::Equalizer, t.text)),
+                        "自動正規化",
+                        Some(
+                            "每秒依峰值微調已開啟正規化的程式音量，讓各程式響度趨近一致。"
+                                .to_string(),
+                        ),
+                        self.switch(
+                            t,
+                            cx,
+                            "normalize-toggle".into(),
+                            Some(self.settings.normalize_enabled),
+                            |this| this.toggle_normalize_enabled(),
+                        ),
+                    ))
+                    .child(fluent::sub_row(
+                        t,
+                        "目標峰值",
+                        None,
+                        self.stepper(
+                            t,
+                            cx,
+                            "normalize-target".into(),
+                            format!("{target_pct}%"),
+                            44.0,
+                            |this, d| this.adjust_normalize_target(d),
+                        ),
+                    ))
+                    .child(fluent::sub_row(
+                        t,
+                        "一鍵正規化",
+                        Some("把所有程式的音量設成跟主音量一樣。".to_string()),
+                        self.button(
+                            t,
+                            cx,
+                            "normalize-now".into(),
+                            "立即套用",
+                            ButtonKind::Standard,
+                            |this| this.normalize_all_now(),
+                        ),
+                    )),
+            ),
+        );
+
+        // ---------- 程式音量 ----------
         let mut names: Vec<String> = Vec::new();
         for session in &self.sessions {
             if !names.contains(&session.process_name) {
@@ -1709,25 +1799,15 @@ impl WinRestApp {
             }
         }
         names.sort();
-        let mut process_card = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .bg(rgb(0x232329))
-            .rounded_lg()
-            .child(
-                div()
-                    .text_color(rgb(0xffffff))
-                    .child("程式細部設定".to_string()),
-            );
+        let mut process_group = fluent::group();
         if names.is_empty() {
-            process_card = process_card.child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(0x9a9aa3))
-                    .child("還沒有程式設定：調整過音量的程式會出現在這裡。".to_string()),
-            );
+            process_group = process_group.child(fluent::card_row(
+                t,
+                Some(Glyph::Info),
+                "還沒有程式設定",
+                Some("調整過音量的程式會出現在這裡。".to_string()),
+                div(),
+            ));
         }
         for name in &names {
             let step = settings::process_step(&self.settings, name);
@@ -1749,85 +1829,73 @@ impl WinRestApp {
                 .get(name)
                 .map(|v| pct(*v))
                 .unwrap_or_else(|| "—".to_string());
-            let name_step_down = name.clone();
-            let name_step_up = name.clone();
-            let name_mute = name.clone();
-            let name_norm = name.clone();
-            process_card = process_card.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .child(div().flex_1().text_color(rgb(0xe8e8ea)).child(name.clone()))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(0x9a9aa3))
-                            .child(format!("預設 {default_vol}")),
-                    )
-                    .child(
-                        step_button("−")
-                            .id(format!("proc-{name}-step-down"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.cycle_process_step(name_step_down.clone(), -1);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div()
-                            .text_color(rgb(0xe8e8ea))
-                            .child(format!("步進 {step}%")),
-                    )
-                    .child(
-                        step_button("＋")
-                            .id(format!("proc-{name}-step-up"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.cycle_process_step(name_step_up.clone(), 1);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div()
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(if muted { 0x4f8cff } else { 0x2e2e38 }))
-                            .text_color(rgb(0xffffff))
-                            .id(format!("proc-{name}-mute"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_process_muted_setting(name_mute.clone());
-                                cx.notify();
-                            }))
-                            .child(if muted {
-                                "靜音 ✓".to_string()
-                            } else {
-                                "靜音".to_string()
-                            }),
-                    )
-                    .child(
-                        div()
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(if norm { 0x4f8cff } else { 0x2e2e38 }))
-                            .text_color(rgb(0xffffff))
-                            .id(format!("proc-{name}-norm"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_process_normalize(name_norm.clone());
-                                cx.notify();
-                            }))
-                            .child(if norm {
-                                "正規化 ✓".to_string()
-                            } else {
-                                "正規化".to_string()
-                            }),
-                    ),
-            );
+            let mut desc = format!("預設音量 {default_vol} · 步進 {step}%");
+            if muted {
+                desc.push_str(" · 靜音");
+            }
+            if norm {
+                desc.push_str(" · 正規化");
+            }
+            let key = format!("proc:{name}");
+            let mut card = fluent::card_shell(t).child(self.expander_header(
+                t,
+                cx,
+                key.clone(),
+                Some(fluent::app_badge(name)),
+                name.clone(),
+                Some(desc),
+                None,
+            ));
+            if self.expanded.contains(&key) {
+                let n1 = name.clone();
+                let n2 = name.clone();
+                let n3 = name.clone();
+                card = card
+                    .child(fluent::sub_row(
+                        t,
+                        "調整步進",
+                        Some("面板滾輪、快捷鍵每次調多少。".to_string()),
+                        self.stepper(
+                            t,
+                            cx,
+                            format!("proc-{name}-step"),
+                            format!("{step}%"),
+                            44.0,
+                            move |this, d| this.cycle_process_step(n1.clone(), d),
+                        ),
+                    ))
+                    .child(fluent::sub_row(
+                        t,
+                        "靜音",
+                        Some("這個程式出現時自動靜音。".to_string()),
+                        self.switch(
+                            t,
+                            cx,
+                            format!("proc-{name}-mute"),
+                            Some(muted),
+                            move |this| this.toggle_process_muted_setting(n2.clone()),
+                        ),
+                    ))
+                    .child(fluent::sub_row(
+                        t,
+                        "參與自動正規化",
+                        None,
+                        self.switch(
+                            t,
+                            cx,
+                            format!("proc-{name}-norm"),
+                            Some(norm),
+                            move |this| this.toggle_process_normalize(n3.clone()),
+                        ),
+                    ));
+            }
+            process_group = process_group.child(card);
         }
-        column = column.child(process_card);
+        page = page
+            .child(fluent::group_header(t, "程式音量"))
+            .child(process_group);
 
-        // ---------- 螢幕細部設定 ----------
+        // ---------- 螢幕亮度 ----------
         let mut monitors: Vec<(String, String)> = self
             .monitors
             .iter()
@@ -1846,740 +1914,550 @@ impl WinRestApp {
             }
         }
         monitors.sort();
-        let mut monitor_card = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .bg(rgb(0x232329))
-            .rounded_lg()
-            .child(
-                div()
-                    .text_color(rgb(0xffffff))
-                    .child("螢幕細部設定".to_string()),
-            );
+        let mut monitor_group = fluent::group();
         for (id, name) in &monitors {
             let min = settings::monitor_min(&self.settings, id);
             let max = settings::monitor_max(&self.settings, id);
             let step = settings::monitor_step(&self.settings, id);
-            let id_min_down = id.clone();
-            let id_min_up = id.clone();
-            let id_max_down = id.clone();
-            let id_max_up = id.clone();
-            let id_step_down = id.clone();
-            let id_step_up = id.clone();
-            monitor_card =
-                monitor_card.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_3()
-                        .child(div().flex_1().text_color(rgb(0xe8e8ea)).child(name.clone()))
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(rgb(0x9a9aa3))
-                                .child("下限".to_string()),
-                        )
-                        .child(step_button("−").id(format!("mon-{id}-min-down")).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.adjust_monitor_min(id_min_down.clone(), -1);
-                                cx.notify();
-                            }),
-                        ))
-                        .child(div().text_color(rgb(0xe8e8ea)).child(format!("{min}%")))
-                        .child(step_button("＋").id(format!("mon-{id}-min-up")).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.adjust_monitor_min(id_min_up.clone(), 1);
-                                cx.notify();
-                            }),
-                        ))
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(rgb(0x9a9aa3))
-                                .child("上限".to_string()),
-                        )
-                        .child(step_button("−").id(format!("mon-{id}-max-down")).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.adjust_monitor_max(id_max_down.clone(), -1);
-                                cx.notify();
-                            }),
-                        ))
-                        .child(div().text_color(rgb(0xe8e8ea)).child(format!("{max}%")))
-                        .child(step_button("＋").id(format!("mon-{id}-max-up")).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.adjust_monitor_max(id_max_up.clone(), 1);
-                                cx.notify();
-                            }),
-                        ))
-                        .child(step_button("−").id(format!("mon-{id}-step-down")).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.cycle_monitor_step(id_step_down.clone(), -1);
-                                cx.notify();
-                            }),
-                        ))
-                        .child(
-                            div()
-                                .text_color(rgb(0xe8e8ea))
-                                .child(format!("步進 {step}%")),
-                        )
-                        .child(step_button("＋").id(format!("mon-{id}-step-up")).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.cycle_monitor_step(id_step_up.clone(), 1);
-                                cx.notify();
-                            }),
-                        )),
-                );
+            let key = format!("mon:{id}");
+            let mut card = fluent::card_shell(t).child(self.expander_header(
+                t,
+                cx,
+                key.clone(),
+                Some(fluent::icon(Glyph::Monitor, t.text)),
+                name.clone(),
+                Some(format!("亮度範圍 {min}%～{max}% · 步進 {step}%")),
+                None,
+            ));
+            if self.expanded.contains(&key) {
+                let i1 = id.clone();
+                let i2 = id.clone();
+                let i3 = id.clone();
+                card = card
+                    .child(fluent::sub_row(
+                        t,
+                        "最低亮度",
+                        None,
+                        self.stepper(
+                            t,
+                            cx,
+                            format!("mon-{id}-min"),
+                            format!("{min}%"),
+                            44.0,
+                            move |this, d| this.adjust_monitor_min(i1.clone(), d),
+                        ),
+                    ))
+                    .child(fluent::sub_row(
+                        t,
+                        "最高亮度",
+                        None,
+                        self.stepper(
+                            t,
+                            cx,
+                            format!("mon-{id}-max"),
+                            format!("{max}%"),
+                            44.0,
+                            move |this, d| this.adjust_monitor_max(i2.clone(), d),
+                        ),
+                    ))
+                    .child(fluent::sub_row(
+                        t,
+                        "調整步進",
+                        Some("面板滾輪、快捷鍵每次調多少。".to_string()),
+                        self.stepper(
+                            t,
+                            cx,
+                            format!("mon-{id}-step"),
+                            format!("{step}%"),
+                            44.0,
+                            move |this, d| this.cycle_monitor_step(i3.clone(), d),
+                        ),
+                    ));
+            }
+            monitor_group = monitor_group.child(card);
         }
-        column = column.child(monitor_card);
+        if monitors.is_empty() {
+            monitor_group = monitor_group.child(fluent::card_row(
+                t,
+                Some(Glyph::Info),
+                "找不到螢幕",
+                None,
+                div(),
+            ));
+        }
+        page = page
+            .child(fluent::group_header(t, "螢幕亮度"))
+            .child(monitor_group);
 
         // ---------- 亮度排程 ----------
-        let schedule_on = self.settings.schedule_enabled;
-        let mut schedule_card = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .bg(rgb(0x232329))
-            .rounded_lg()
-            .child(div().text_color(rgb(0xffffff)).child("亮度排程".to_string()))
-            .child(
+        let mut schedule_group = fluent::group().child(fluent::card_row(
+            t,
+            Some(Glyph::Clock),
+            "依時段自動調整亮度",
+            Some(
+                "進入時段時套用一次；時段內手動調整不會被覆寫。開始晚於結束代表跨夜時段。"
+                    .to_string(),
+            ),
+            self.switch(
+                t,
+                cx,
+                "schedule-toggle".into(),
+                Some(self.settings.schedule_enabled),
+                |this| this.toggle_schedule_enabled(),
+            ),
+        ));
+        for entry in self.settings.brightness_schedule.clone() {
+            schedule_group = schedule_group.child(self.render_schedule_entry(t, cx, &entry));
+        }
+        schedule_group = schedule_group.child(fluent::card_row(
+            t,
+            Some(Glyph::Add),
+            "新增排程",
+            Some("預設 22:00～07:00，亮度 30%，套用到全部螢幕。".to_string()),
+            self.button(
+                t,
+                cx,
+                "schedule-add".into(),
+                "新增",
+                ButtonKind::Standard,
+                |this| this.add_schedule_entry(),
+            ),
+        ));
+        page.child(fluent::group_header(t, "亮度排程"))
+            .child(schedule_group)
+            .child(fluent::caption(
+                t,
+                "細部設定會立即儲存到 settings.json；新出現的程式工作階段會自動套用預設音量與靜音。",
+            ))
+    }
+
+    fn render_schedule_entry(
+        &self,
+        t: Theme,
+        cx: &mut Context<Self>,
+        entry: &ScheduleEntry,
+    ) -> Div {
+        let start_hour = entry.start_minutes / 60;
+        let start_minute = entry.start_minutes % 60;
+        let end_hour = entry.end_minutes / 60;
+        let end_minute = entry.end_minutes % 60;
+        let monitor_label = match &entry.monitor {
+            None => "全部螢幕".to_string(),
+            Some(id) => self
+                .monitors
+                .iter()
+                .find(|m| &m.id == id)
+                .map(|m| m.name.clone())
+                .unwrap_or_else(|| id.clone()),
+        };
+        let id = entry.id.clone();
+        let key = format!("sched:{id}");
+        let mut card = fluent::card_shell(t).child(self.expander_header(
+            t,
+            cx,
+            key.clone(),
+            Some(fluent::icon(Glyph::Brightness, t.text)),
+            format!("{start_hour:02}:{start_minute:02} – {end_hour:02}:{end_minute:02}"),
+            Some(format!("亮度 {}% · {monitor_label}", entry.brightness)),
+            None,
+        ));
+        if !self.expanded.contains(&key) {
+            return card;
+        }
+        // 時間：時、分各一個微調。
+        let time_pair =
+            |this: &Self, cx: &mut Context<Self>, prefix: &'static str, hour: u32, minute: u32| {
+                let hour_field = format!("{prefix}-hour");
+                let minute_field = format!("{prefix}-minute");
+                let id_h = id.clone();
+                let id_m = id.clone();
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(if schedule_on { 0x4f8cff } else { 0x2e2e38 }))
-                            .text_color(rgb(0xffffff))
-                            .id("schedule-toggle")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_schedule_enabled();
-                                cx.notify();
-                            }))
-                            .child(if schedule_on {
-                                "亮度排程 ✓".to_string()
-                            } else {
-                                "亮度排程".to_string()
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_sm()
-                            .text_color(rgb(0x9a9aa3))
-                            .child(
-                                "進入時段時套用一次；時段內手動調整不會被覆寫。開始晚於結束代表跨夜時段。"
-                                    .to_string(),
-                            ),
-                    ),
-            );
-        let entries = self.settings.brightness_schedule.clone();
-        if entries.is_empty() {
-            schedule_card = schedule_card.child(
+                    .gap(px(8.))
+                    .child(this.stepper(
+                        t,
+                        cx,
+                        format!("sched-{id}-{prefix}-h"),
+                        format!("{hour:02}"),
+                        24.0,
+                        move |this, d| this.adjust_schedule_time(id_h.clone(), &hour_field, d),
+                    ))
+                    .child(div().text_color(t.text_secondary).child(":"))
+                    .child(this.stepper(
+                        t,
+                        cx,
+                        format!("sched-{id}-{prefix}-m"),
+                        format!("{minute:02}"),
+                        24.0,
+                        move |this, d| this.adjust_schedule_time(id_m.clone(), &minute_field, d),
+                    ))
+            };
+        let start = time_pair(self, cx, "start", start_hour, start_minute);
+        let end = time_pair(self, cx, "end", end_hour, end_minute);
+        let id_bri = id.clone();
+        let id_mon = id.clone();
+        let id_del = id.clone();
+        card = card
+            .child(fluent::sub_row(t, "開始時間", None, start))
+            .child(fluent::sub_row(t, "結束時間", None, end))
+            .child(fluent::sub_row(
+                t,
+                "亮度",
+                None,
+                self.stepper(
+                    t,
+                    cx,
+                    format!("sched-{id}-bri"),
+                    format!("{}%", entry.brightness),
+                    44.0,
+                    move |this, d| this.adjust_schedule_brightness(id_bri.clone(), d),
+                ),
+            ))
+            .child(fluent::sub_row(
+                t,
+                "套用到",
+                Some("點一下換下一台螢幕。".to_string()),
+                self.button(
+                    t,
+                    cx,
+                    format!("sched-{id}-monitor"),
+                    monitor_label,
+                    ButtonKind::Standard,
+                    move |this| this.cycle_schedule_monitor(id_mon.clone()),
+                ),
+            ))
+            .child(fluent::sub_row(
+                t,
+                "刪除這個排程",
+                None,
+                self.button(
+                    t,
+                    cx,
+                    format!("sched-{id}-delete"),
+                    "刪除",
+                    ButtonKind::Standard,
+                    move |this| this.delete_schedule_entry(id_del.clone()),
+                ),
+            ));
+        card
+    }
+
+    // ---------- 最佳化 ----------
+
+    fn customize_items(category: &str, section: &str) -> Vec<&'static optimize::CustomizeItem> {
+        optimize::CUSTOMIZE_ITEMS
+            .iter()
+            .filter(|item| item.category == category && item.section == section)
+            .collect()
+    }
+
+    fn batch_items(batch: u8, category: &str) -> Vec<&'static optimize::OptimizeItem> {
+        optimize::OPTIMIZE_ITEMS
+            .iter()
+            .filter(|item| item.batch == batch && item.category == category)
+            .collect()
+    }
+
+    /// 最佳化首頁：說明、還原全部，以及各子頁面的入口卡片。
+    fn render_optimize_page(&self, t: Theme, cx: &mut Context<Self>) -> Div {
+        if let Some(index) = self.opt_page
+            && let Some(group) = OPT_GROUPS.get(index)
+        {
+            return self.render_optimize_group(t, cx, group);
+        }
+        let mut page = div().flex().flex_col().child(fluent::info_bar(
+            t,
+            Glyph::Info,
+            "套用前會先備份",
+            "一次性套用，沒開就不執行。第一次套用前會把舊值備份到 revert.json，可隨時一鍵還原。\
+             標「需管理員」的項目會彈 UAC 提權；部分設定需重開機、重新登入或重開檔案總管才生效。",
+        ));
+        page = page
+            .child(fluent::group_header(t, "還原"))
+            .child(fluent::group().child(fluent::card_row(
+                t,
+                Some(Glyph::History),
+                "還原全部",
+                Some("把改過的項目還原到第一次套用前的舊值。".to_string()),
+                self.button(
+                    t,
+                    cx,
+                    "optimize-revert-all".into(),
+                    "還原全部",
+                    ButtonKind::Standard,
+                    |this| this.revert_all_customize(),
+                ),
+            )));
+        let mut customize = fluent::group();
+        let mut batches = fluent::group();
+        for (index, group) in OPT_GROUPS.iter().enumerate() {
+            let (count, desc) = match &group.kind {
+                OptGroupKind::Customize { category, sections } => {
+                    let count: usize = sections
+                        .iter()
+                        .map(|s| Self::customize_items(category, s).len())
+                        .sum();
+                    (count, sections.join("、"))
+                }
+                OptGroupKind::Batch(batch) => {
+                    let names: Vec<&str> = OPT_CATEGORIES
+                        .iter()
+                        .filter(|(c, _)| !Self::batch_items(*batch, c).is_empty())
+                        .map(|(_, name)| *name)
+                        .collect();
+                    let count = optimize::OPTIMIZE_ITEMS
+                        .iter()
+                        .filter(|item| item.batch == *batch)
+                        .count();
+                    (count, names.join("、"))
+                }
+            };
+            let card = fluent::nav_card(
+                t,
+                group.glyph,
+                group.title,
+                Some(desc),
                 div()
                     .text_sm()
-                    .text_color(rgb(0x9a9aa3))
-                    .child("還沒有排程，按「新增排程」建立。".to_string()),
-            );
+                    .text_color(t.text_secondary)
+                    .child(format!("{count} 項")),
+            )
+            .id(format!("opt-group-{index}"))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.opt_page = Some(index);
+                cx.notify();
+            }));
+            match group.kind {
+                OptGroupKind::Customize { .. } => customize = customize.child(card),
+                OptGroupKind::Batch(_) => batches = batches.child(card),
+            }
         }
-        for entry in &entries {
-            let start_hour = entry.start_minutes / 60;
-            let start_minute = entry.start_minutes % 60;
-            let end_hour = entry.end_minutes / 60;
-            let end_minute = entry.end_minutes % 60;
-            let monitor_label = match &entry.monitor {
-                None => "全部螢幕".to_string(),
-                Some(id) => self
-                    .monitors
-                    .iter()
-                    .find(|m| &m.id == id)
-                    .map(|m| m.name.clone())
-                    .unwrap_or_else(|| id.clone()),
-            };
-            let id = entry.id.clone();
-            let id_sh_down = id.clone();
-            let id_sh_up = id.clone();
-            let id_sm_down = id.clone();
-            let id_sm_up = id.clone();
-            let id_eh_down = id.clone();
-            let id_eh_up = id.clone();
-            let id_em_down = id.clone();
-            let id_em_up = id.clone();
-            let id_bri_down = id.clone();
-            let id_bri_up = id.clone();
-            let id_mon = id.clone();
-            let id_del = id.clone();
-            schedule_card = schedule_card.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_3()
-                    .bg(rgb(0x2e2e38))
-                    .rounded_lg()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(div().text_color(rgb(0xe8e8ea)).child("開始".to_string()))
-                            .child(step_button("−").id(format!("sched-{id}-sh-down")).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.adjust_schedule_time(id_sh_down.clone(), "start-hour", -1);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(
-                                div()
-                                    .text_color(rgb(0xe8e8ea))
-                                    .child(format!("{start_hour:02}")),
-                            )
-                            .child(step_button("＋").id(format!("sched-{id}-sh-up")).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.adjust_schedule_time(id_sh_up.clone(), "start-hour", 1);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(div().text_color(rgb(0x9a9aa3)).child(":".to_string()))
-                            .child(step_button("−").id(format!("sched-{id}-sm-down")).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.adjust_schedule_time(
-                                        id_sm_down.clone(),
-                                        "start-minute",
-                                        -1,
-                                    );
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(
-                                div()
-                                    .text_color(rgb(0xe8e8ea))
-                                    .child(format!("{start_minute:02}")),
-                            )
-                            .child(step_button("＋").id(format!("sched-{id}-sm-up")).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.adjust_schedule_time(id_sm_up.clone(), "start-minute", 1);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(div().text_color(rgb(0xe8e8ea)).child("結束".to_string()))
-                            .child(step_button("−").id(format!("sched-{id}-eh-down")).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.adjust_schedule_time(id_eh_down.clone(), "end-hour", -1);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(
-                                div()
-                                    .text_color(rgb(0xe8e8ea))
-                                    .child(format!("{end_hour:02}")),
-                            )
-                            .child(step_button("＋").id(format!("sched-{id}-eh-up")).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.adjust_schedule_time(id_eh_up.clone(), "end-hour", 1);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(div().text_color(rgb(0x9a9aa3)).child(":".to_string()))
-                            .child(step_button("−").id(format!("sched-{id}-em-down")).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.adjust_schedule_time(id_em_down.clone(), "end-minute", -1);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(
-                                div()
-                                    .text_color(rgb(0xe8e8ea))
-                                    .child(format!("{end_minute:02}")),
-                            )
-                            .child(step_button("＋").id(format!("sched-{id}-em-up")).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.adjust_schedule_time(id_em_up.clone(), "end-minute", 1);
-                                    cx.notify();
-                                }),
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_3()
-                            .child(div().text_color(rgb(0xe8e8ea)).child("亮度".to_string()))
-                            .child(
-                                step_button("−")
-                                    .id(format!("sched-{id}-bri-down"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.adjust_schedule_brightness(id_bri_down.clone(), -1);
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .text_color(rgb(0xe8e8ea))
-                                    .child(format!("{}%", entry.brightness)),
-                            )
-                            .child(step_button("＋").id(format!("sched-{id}-bri-up")).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.adjust_schedule_brightness(id_bri_up.clone(), 1);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(
-                                div()
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgb(0x2e2e38))
-                                    .text_color(rgb(0xe8e8ea))
-                                    .id(format!("sched-{id}-monitor"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.cycle_schedule_monitor(id_mon.clone());
-                                        cx.notify();
-                                    }))
-                                    .child(monitor_label),
-                            )
-                            .child(
-                                div()
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgb(0x5a2e2e))
-                                    .text_color(rgb(0xffffff))
-                                    .id(format!("sched-{id}-delete"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.delete_schedule_entry(id_del.clone());
-                                        cx.notify();
-                                    }))
-                                    .child("刪除".to_string()),
-                            ),
-                    ),
-            );
+        page.child(fluent::group_header(t, "自訂"))
+            .child(customize)
+            .child(fluent::group_header(t, "最佳化"))
+            .child(batches)
+    }
+
+    /// 最佳化子頁面：依小節（自訂）或原分類（最佳化）分組列出項目。
+    fn render_optimize_group(&self, t: Theme, cx: &mut Context<Self>, group: &OptGroup) -> Div {
+        let mut page = div().flex().flex_col();
+        match &group.kind {
+            OptGroupKind::Customize { category, sections } => {
+                for section in *sections {
+                    let items = Self::customize_items(category, section);
+                    if items.is_empty() {
+                        continue;
+                    }
+                    let mut list = fluent::group();
+                    for item in items {
+                        list = list.child(self.render_customize_card(t, cx, item));
+                    }
+                    page = page.child(fluent::group_header(t, *section)).child(list);
+                }
+            }
+            OptGroupKind::Batch(batch) => {
+                for (category, category_name) in OPT_CATEGORIES {
+                    let items = Self::batch_items(*batch, category);
+                    if items.is_empty() {
+                        continue;
+                    }
+                    let mut list = fluent::group();
+                    for item in items {
+                        list = list.child(self.render_optimize_card(t, cx, item));
+                    }
+                    page = page
+                        .child(fluent::group_header(t, category_name))
+                        .child(list);
+                }
+            }
         }
-        schedule_card = schedule_card.child(
-            div()
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .bg(rgb(0x2e2e38))
-                .text_color(rgb(0xe8e8ea))
-                .id("schedule-add")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.add_schedule_entry();
-                    cx.notify();
-                }))
-                .child("＋ 新增排程（預設 22:00～07:00 → 30%）".to_string()),
-        );
-        column = column.child(schedule_card);
+        page
+    }
 
-        column = column.child(
-            div()
-                .text_sm()
-                .text_color(rgb(0x9a9aa3))
-                .child(
-                    "細部設定會立即儲存到 settings.json；新出現的程式工作階段會自動套用預設音量與靜音。"
-                        .to_string(),
-                ),
-        );
-
-        div()
+    /// 項目名稱＋小標籤（風險、需管理員、需重開機）。
+    fn item_title(t: Theme, name: &str, tags: Vec<(String, gpui::Rgba)>) -> Div {
+        let mut title = div()
             .flex()
-            .flex_col()
-            .gap_3()
-            .flex_1()
-            .id("settings-scroll")
-            .overflow_y_scroll()
-            .child(column)
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.))
+            .child(div().text_sm().text_color(t.text).child(name.to_string()));
+        for (tag, color) in tags {
+            title = title.child(
+                div()
+                    .px(px(6.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(t.control_border)
+                    .text_xs()
+                    .text_color(color)
+                    .child(tag),
+            );
+        }
+        title
     }
 
-    /// 最佳化／自訂分頁：自訂 47 項＋最佳化 81 項。
-    /// 開關點一下切換，下拉點一下換下一個選項；第一次套用前會備份舊值。
-    fn render_optimize_tab(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let mut column = div().flex().flex_col().gap_3();
-
-        column = column.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_3()
-                .bg(rgb(0x232329))
-                .rounded_lg()
-                .child(
-                    div()
-                        .text_color(rgb(0xffffff))
-                        .child("最佳化與自訂設定（自訂 47 項＋最佳化 81 項）".to_string()),
-                )
-                .child(
-                    div().flex_1().text_sm().text_color(rgb(0x9a9aa3)).child(
-                        "一次性套用，沒開就不執行。第一次套用前會把舊值備份到 revert.json，\
-                        可隨時一鍵還原。標「需管理員」的項目會彈 UAC 提權。\
-                        部分設定需重開機、重新登入或重開檔案總管才生效。"
-                            .to_string(),
-                    ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            div()
-                                .px_3()
-                                .py_1()
-                                .rounded_md()
-                                .bg(rgb(0x2e2e38))
-                                .text_color(rgb(0xe8e8ea))
-                                .id("optimize-revert-all")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.revert_all_customize();
-                                    cx.notify();
-                                }))
-                                .child("還原全部".to_string()),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_sm()
-                                .text_color(rgb(0x9a9aa3))
-                                .child("還原到第一次套用前的舊值。".to_string()),
-                        ),
-                ),
-        );
-
-        // 分組：Desktop（桌面圖示／桌面行為）、Preferences（工作列／外觀／檔案總管）、
-        // Gaming（遊戲設定／輸入／顯示）、SystemFeatures（輸入／開機／網路／開發人員／電源）。
-        for (category, category_name, sections) in [
-            ("Desktop", "桌面", &["桌面圖示", "桌面行為"][..]),
-            (
-                "Preferences",
-                "喜好設定",
-                &["工作列", "外觀", "檔案總管"][..],
-            ),
-            ("Gaming", "遊戲", &["遊戲設定", "輸入", "顯示"][..]),
-            (
-                "SystemFeatures",
-                "系統功能",
-                &["輸入", "開機", "網路", "開發人員", "電源"][..],
-            ),
-        ] {
-            for section in sections {
-                let items: Vec<&optimize::CustomizeItem> = optimize::CUSTOMIZE_ITEMS
-                    .iter()
-                    .filter(|item| item.category == category && item.section == *section)
-                    .collect();
-                if items.is_empty() {
-                    continue;
-                }
-                let mut card = div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_3()
-                    .bg(rgb(0x232329))
-                    .rounded_lg()
-                    .child(
-                        div()
-                            .text_color(rgb(0xffffff))
-                            .child(format!("{category_name} · {section}")),
-                    );
-                for item in items {
-                    card = card.child(self.render_customize_row(item, cx));
-                }
-                column = column.child(card);
-            }
+    fn render_optimize_card(
+        &self,
+        t: Theme,
+        cx: &mut Context<Self>,
+        item: &'static optimize::OptimizeItem,
+    ) -> Div {
+        let id = item.id;
+        let (risk, risk_color) = match item.risk {
+            optimize::Risk::Safe => ("安全", t.text_secondary),
+            optimize::Risk::Moderate => ("中等", t.warning),
+            optimize::Risk::Risky => ("高風險", t.critical),
+        };
+        let mut tags = vec![(risk.to_string(), risk_color)];
+        if item.needs_elevation() {
+            tags.push(("需管理員".to_string(), t.text_secondary));
         }
-
-        // 最佳化：第 3 批（安全）／第 4 批（中等）／第 5 批（高風險）／
-        // 第 6 批（安全，winutil）／第 7 批（中等，winutil），每批再依原分類分組。
-        for (batch, batch_name) in [
-            (3u8, "第 3 批 · 安全"),
-            (4u8, "第 4 批 · 中等"),
-            (5u8, "第 5 批 · 高風險"),
-            (6u8, "第 6 批 · 安全"),
-            (7u8, "第 7 批 · 中等"),
-        ] {
-            for (category, category_name) in [
-                ("AI", "AI"),
-                ("BloatwareAndServices", "臃腫軟體與服務"),
-                ("Gpu", "顯示卡"),
-                ("PowerManagement", "電源管理"),
-                ("SecurityAndPrivacy", "安全性與隱私"),
-                ("UserExperience", "使用者體驗"),
-                ("Performance", "效能"),
-            ] {
-                let items: Vec<&optimize::OptimizeItem> = optimize::OPTIMIZE_ITEMS
-                    .iter()
-                    .filter(|item| item.batch == batch && item.category == category)
-                    .collect();
-                if items.is_empty() {
-                    continue;
-                }
-                let mut card = div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_3()
-                    .bg(rgb(0x232329))
-                    .rounded_lg()
-                    .child(
-                        div()
-                            .text_color(rgb(0xffffff))
-                            .child(format!("{batch_name} · {category_name}")),
-                    );
-                for item in items {
-                    card = card.child(self.render_optimize_row(item, cx));
-                }
-                column = column.child(card);
-            }
+        let restart = item.requires_restart.as_str();
+        if !restart.is_empty() {
+            tags.push((restart.to_string(), t.text_secondary));
         }
-
-        div()
-            .flex_1()
-            .id("optimize-scroll")
-            .overflow_y_scroll()
-            .child(column)
-    }
-
-    /// 最佳化項目的一列：名稱＋風險＋說明＋開關／下拉按鈕。
-    fn render_optimize_row(&self, item: &optimize::OptimizeItem, cx: &mut Context<Self>) -> Div {
-        let id = item.id.to_string();
-        let control = if item.is_choice {
-            let current = self
-                .optimize_choices
-                .get(item.id)
-                .copied()
-                .flatten()
+        let title = Self::item_title(t, item.name, tags);
+        if item.is_choice {
+            let current = self.optimize_choices.get(id).copied().flatten();
+            let summary = current
                 .and_then(|i| item.choice_options.get(i))
                 .map(|o| o.label.to_string())
                 .unwrap_or_else(|| "未設定".to_string());
-            let id_clone = id.clone();
-            div()
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .bg(rgb(0x2e2e38))
-                .text_color(rgb(0xffffff))
-                .id(format!("opt-choice-{id}"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let id = id_clone.clone();
-                    this.cycle_optimize_choice(&id);
-                    cx.notify();
-                }))
-                .child(format!("{current} ▸"))
-        } else {
-            let state = self.optimize_toggles.get(item.id).copied().flatten();
-            let armed = item.risk == optimize::Risk::Risky
-                && self.confirm_risky.as_deref() == Some(item.id);
-            let (label, active) = if armed {
-                ("確認套用？".to_string(), true)
-            } else {
-                match state {
-                    Some(true) => ("開 ✓".to_string(), true),
-                    Some(false) => ("關".to_string(), false),
-                    None => ("未設定".to_string(), false),
+            let key = format!("choice:{id}");
+            let mut card = fluent::card_shell(t).child(self.expander_header(
+                t,
+                cx,
+                key.clone(),
+                None,
+                title,
+                Some(item.desc.to_string()),
+                Some(summary),
+            ));
+            if self.expanded.contains(&key) {
+                for (index, option) in item.choice_options.iter().enumerate() {
+                    card = card.child(self.radio_row(
+                        t,
+                        cx,
+                        format!("opt-choice-{id}-{index}"),
+                        option.label,
+                        current == Some(index),
+                        move |this| this.apply_optimize_with_elevation(id, true, Some(index)),
+                    ));
                 }
-            };
-            let id_clone = id.clone();
-            div()
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .bg(rgb(if armed {
-                    0xd43d3d
-                } else if active {
-                    0x4f8cff
-                } else {
-                    0x2e2e38
-                }))
-                .text_color(rgb(0xffffff))
-                .id(format!("opt-toggle-{id}"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let id = id_clone.clone();
-                    this.toggle_optimize(&id);
-                    cx.notify();
-                }))
-                .child(label)
-        };
-        let risk = match item.risk {
-            optimize::Risk::Safe => "安全",
-            optimize::Risk::Moderate => "中等",
-            optimize::Risk::Risky => "高風險",
-        };
-        let restart = item.requires_restart.as_str();
-        let mut name = format!("{}（{risk}", item.name);
-        if item.needs_elevation() {
-            name.push_str("，需管理員");
+            }
+            return card;
         }
-        if !restart.is_empty() {
-            name.push('，');
-            name.push_str(restart);
-        }
-        name.push('）');
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_3()
-            .child(control)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(div().text_color(rgb(0xe8e8ea)).child(name))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(0x9a9aa3))
-                            .child(item.desc.to_string()),
-                    ),
+        let armed = item.risk == optimize::Risk::Risky && self.confirm_risky.as_deref() == Some(id);
+        let control = if armed {
+            self.button(
+                t,
+                cx,
+                format!("opt-toggle-{id}"),
+                "確認套用？",
+                ButtonKind::Danger,
+                move |this| this.toggle_optimize(id),
             )
+        } else {
+            let state = self.optimize_toggles.get(id).copied().flatten();
+            self.switch(t, cx, format!("opt-toggle-{id}"), state, move |this| {
+                this.toggle_optimize(id)
+            })
+        };
+        fluent::card_shell(t).child(fluent::row_inner(
+            t,
+            None,
+            title,
+            Some(item.desc.to_string()),
+            control,
+        ))
     }
 
-    fn render_customize_row(&self, item: &optimize::CustomizeItem, cx: &mut Context<Self>) -> Div {
-        let id = item.id.to_string();
-        let control = if item.is_toggle {
-            let state = self.optimize_toggles.get(item.id).copied().flatten();
-            let (label, active) = match state {
-                Some(true) => ("開 ✓".to_string(), true),
-                Some(false) => ("關".to_string(), false),
-                None => ("未設定".to_string(), false),
-            };
-            let id_clone = id.clone();
-            div()
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .bg(rgb(if active { 0x4f8cff } else { 0x2e2e38 }))
-                .text_color(rgb(0xffffff))
-                .id(format!("opt-toggle-{id}"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let id = id_clone.clone();
-                    this.toggle_customize(&id);
-                    cx.notify();
-                }))
-                .child(label)
+    fn render_customize_card(
+        &self,
+        t: Theme,
+        cx: &mut Context<Self>,
+        item: &'static optimize::CustomizeItem,
+    ) -> Div {
+        let id = item.id;
+        let tags = if item.needs_elevation {
+            vec![("需管理員".to_string(), t.text_secondary)]
         } else {
-            let options = item.active_options();
-            let current = self
-                .optimize_choices
-                .get(item.id)
-                .copied()
-                .flatten()
-                .and_then(|i| options.get(i))
-                .map(|o| o.label.to_string())
-                .unwrap_or_else(|| "未設定".to_string());
-            let id_clone = id.clone();
-            div()
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .bg(rgb(0x2e2e38))
-                .text_color(rgb(0xffffff))
-                .id(format!("opt-choice-{id}"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let id = id_clone.clone();
-                    this.cycle_customize_choice(&id);
-                    cx.notify();
-                }))
-                .child(format!("{current} ▸"))
+            Vec::new()
         };
-        let name = if item.needs_elevation {
-            format!("{}（需管理員）", item.name)
-        } else {
-            item.name.to_string()
-        };
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_3()
-            .child(control)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(div().text_color(rgb(0xe8e8ea)).child(name))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(0x9a9aa3))
-                            .child(item.desc.to_string()),
-                    ),
-            )
+        let title = Self::item_title(t, item.name, tags);
+        if item.is_toggle {
+            let state = self.optimize_toggles.get(id).copied().flatten();
+            return fluent::card_shell(t).child(fluent::row_inner(
+                t,
+                None,
+                title,
+                Some(item.desc.to_string()),
+                self.switch(t, cx, format!("opt-toggle-{id}"), state, move |this| {
+                    this.toggle_customize(id)
+                }),
+            ));
+        }
+        let options = item.active_options();
+        let current = self.optimize_choices.get(id).copied().flatten();
+        let summary = current
+            .and_then(|i| options.get(i))
+            .map(|o| o.label.to_string())
+            .unwrap_or_else(|| "未設定".to_string());
+        let key = format!("choice:{id}");
+        let mut card = fluent::card_shell(t).child(self.expander_header(
+            t,
+            cx,
+            key.clone(),
+            None,
+            title,
+            Some(item.desc.to_string()),
+            Some(summary),
+        ));
+        if self.expanded.contains(&key) {
+            for (index, option) in options.iter().enumerate() {
+                card = card.child(self.radio_row(
+                    t,
+                    cx,
+                    format!("opt-choice-{id}-{index}"),
+                    option.label,
+                    current == Some(index),
+                    move |this| this.apply_customize_with_elevation(id, true, Some(index)),
+                ));
+            }
+        }
+        card
     }
 
-    /// 裝置電量分頁：無線滑鼠／鍵盤／耳機／手把電量（通用路徑）。
-    fn render_battery_tab(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    // ---------- 裝置電量 ----------
+
+    fn render_battery_page(&self, t: Theme, cx: &mut Context<Self>) -> Div {
         let threshold = self.settings.battery_low_threshold;
-        let mut column = div().flex().flex_col().gap_3();
-
-        column =
-            column.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_3()
-                    .bg(rgb(0x232329))
-                    .rounded_lg()
-                    .child(
-                        div()
-                            .text_color(rgb(0xffffff))
-                            .child("裝置電量（藍牙／XInput／HID 通用路徑）".to_string()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_sm()
-                            .text_color(rgb(0x9a9aa3))
-                            .child(format!(
-                                "每 {} 秒在背景檢查一次，電量 ≤ {}% 時跳通知（同一台只通知一次，\
-                        充回門檻以上後才會再通知）。Xbox 手把只有粗略等級，百分比是約略值。",
-                                self.settings.battery_poll_secs, threshold
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(0xe8e8ea))
-                                    .child("低電量門檻".to_string()),
-                            )
-                            .child(step_button("−").id("battery-threshold-down").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.adjust_battery_threshold(-1);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(0xffffff))
-                                    .child(format!("{threshold}%")),
-                            )
-                            .child(step_button("＋").id("battery-threshold-up").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.adjust_battery_threshold(1);
-                                    cx.notify();
-                                }),
-                            )),
-                    ),
-            );
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .child(fluent::group_header(t, "通知"))
+            .child(fluent::group().child(fluent::card_row(
+                t,
+                Some(Glyph::Battery),
+                "低電量提醒",
+                Some(format!(
+                    "每 {} 秒在背景檢查一次，電量低於門檻時跳通知（同一台只通知一次，\
+                     充回門檻以上後才會再通知）。",
+                    self.settings.battery_poll_secs
+                )),
+                self.stepper(
+                    t,
+                    cx,
+                    "battery-threshold".into(),
+                    format!("{threshold}%"),
+                    44.0,
+                    |this, d| this.adjust_battery_threshold(d),
+                ),
+            )));
 
         let visible: Vec<&BatteryDevice> = self
             .battery_devices
@@ -2592,62 +2470,52 @@ impl WinRestApp {
             .filter(|d| self.settings.battery_hidden.contains(&d.key))
             .collect();
 
+        page = page.child(fluent::group_header(
+            t,
+            format!("裝置（{} 台）", visible.len()),
+        ));
         if self.battery_devices.is_empty() {
-            column = column.child(
-                div()
-                    .p_3()
-                    .bg(rgb(0x232329))
-                    .rounded_lg()
-                    .text_sm()
-                    .text_color(rgb(0x9a9aa3))
-                    .child(
-                        "目前讀不到任何裝置電量。藍牙裝置要先配對並連線；\
-                        部分品牌滑鼠／鍵盤走廠商專屬協定，通用路徑讀不到（之後版本再補）。"
-                            .to_string(),
-                    ),
-            );
+            page = page.child(fluent::group().child(fluent::card_row(
+                t,
+                Some(Glyph::Info),
+                "目前讀不到任何裝置電量",
+                Some(
+                    "藍牙裝置要先配對並連線；部分品牌滑鼠／鍵盤走廠商專屬協定，通用路徑讀不到。"
+                        .to_string(),
+                ),
+                div(),
+            )));
         } else {
-            let mut card = div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_3()
-                .bg(rgb(0x232329))
-                .rounded_lg()
-                .child(
-                    div()
-                        .text_color(rgb(0xffffff))
-                        .child(format!("裝置（{} 台）", visible.len())),
-                );
+            let mut list = fluent::group();
             for device in &visible {
-                card = card.child(self.render_battery_row(device, false, cx));
+                list = list.child(self.render_battery_card(t, cx, device, false));
             }
+            page = page.child(list);
             if !hidden.is_empty() {
-                card = card.child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(0x9a9aa3))
-                        .child(format!("已隱藏（{} 台）", hidden.len())),
-                );
+                let mut list = fluent::group();
                 for device in &hidden {
-                    card = card.child(self.render_battery_row(device, true, cx));
+                    list = list.child(self.render_battery_card(t, cx, device, true));
                 }
+                page = page
+                    .child(fluent::group_header(
+                        t,
+                        format!("已隱藏（{} 台）", hidden.len()),
+                    ))
+                    .child(list);
             }
-            column = column.child(card);
         }
-
-        div()
-            .flex_1()
-            .id("battery-scroll")
-            .overflow_y_scroll()
-            .child(column)
+        page.child(fluent::caption(
+            t,
+            "來源：藍牙裝置屬性、XInput、HID 通用路徑。Xbox 手把只有粗略等級，百分比是約略值。",
+        ))
     }
 
-    fn render_battery_row(
+    fn render_battery_card(
         &self,
+        t: Theme,
+        cx: &mut Context<Self>,
         device: &BatteryDevice,
         hidden: bool,
-        cx: &mut Context<Self>,
     ) -> Div {
         let threshold = self.settings.battery_low_threshold;
         let low = device
@@ -2659,215 +2527,168 @@ impl WinRestApp {
             Some(p) => format!("{p}%"),
             None => "—".to_string(),
         };
+        let glyph = match device.kind {
+            BatteryKind::Mouse => Glyph::Mouse,
+            BatteryKind::Keyboard => Glyph::Keyboard,
+            BatteryKind::Headset => Glyph::Headphone,
+            BatteryKind::Controller => Glyph::Controller,
+            BatteryKind::Other => Glyph::Device,
+        };
+        let desc = format!(
+            "{} · {}{}",
+            device.kind.label(),
+            device.source,
+            if device.connected {
+                ""
+            } else {
+                " · 未連線"
+            }
+        );
         let key = device.key.clone();
-        div()
+        let control = div()
             .flex()
             .flex_row()
             .items_center()
-            .gap_3()
+            .gap(px(16.))
             .child(
                 div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .text_color(rgb(if hidden { 0x9a9aa3 } else { 0xffffff }))
-                            .child(device.name.clone()),
-                    )
-                    .child(div().text_sm().text_color(rgb(0x9a9aa3)).child(format!(
-                        "{} · {}{}",
-                        device.kind.label(),
-                        device.source,
-                        if device.connected {
-                            ""
-                        } else {
-                            " · 未連線"
-                        }
-                    ))),
-            )
-            .child(
-                div()
-                    .text_lg()
-                    .text_color(rgb(if low { 0xd43d3d } else { 0xffffff }))
+                    .text_base()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if low { t.critical } else { t.text })
                     .child(percent_text),
             )
-            .child(
-                step_button(if hidden { "顯示" } else { "隱藏" })
-                    .id(format!("battery-hide-{}", device.key))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_battery_hidden(&key.clone());
-                        cx.notify();
-                    })),
-            )
+            .child(self.button(
+                t,
+                cx,
+                format!("battery-hide-{}", device.key),
+                if hidden { "顯示" } else { "隱藏" },
+                ButtonKind::Standard,
+                move |this| this.toggle_battery_hidden(&key),
+            ));
+        let card = fluent::card_row(t, Some(glyph), device.name.clone(), Some(desc), control);
+        if hidden { card.opacity(0.7) } else { card }
     }
 
-    /// 工具分頁：一鍵動作（還原點／DNS／Windows 功能／修復／OneDrive）。
-    fn render_tools_tab(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let mut column = div().flex().flex_col().gap_3();
+    // ---------- 工具 ----------
+
+    fn render_tools_page(&self, t: Theme, cx: &mut Context<Self>) -> Div {
+        let mut page = div().flex().flex_col();
 
         // 系統還原點
-        column = column.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_3()
-                .bg(rgb(0x232329))
-                .rounded_lg()
-                .child(
-                    div()
-                        .text_color(rgb(0xffffff))
-                        .child("系統還原點".to_string()),
-                )
-                .child(div().text_sm().text_color(rgb(0x9a9aa3)).child(
+        page = page.child(fluent::group_header(t, "系統保護")).child(
+            fluent::group().child(fluent::card_row(
+                t,
+                Some(Glyph::History),
+                "系統還原點",
+                Some(
                     "套用最佳化或修復前先建立一個還原點，出問題可還原（需管理員、系統保護需開啟）。"
                         .to_string(),
-                ))
-                .child(
-                    step_button("建立還原點")
-                        .id("tool-restore-point")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.run_tool_ui(
-                                "create-restore-point",
-                                &[],
-                                false,
-                                "建立系統還原點",
-                            );
-                            cx.notify();
-                        })),
                 ),
+                self.button(
+                    t,
+                    cx,
+                    "tool-restore-point".into(),
+                    "建立還原點",
+                    ButtonKind::Standard,
+                    |this| {
+                        this.run_tool_ui("create-restore-point", &[], false, "建立系統還原點")
+                    },
+                ),
+            )),
         );
 
-        // DNS 切換
-        let mut dns_card = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .bg(rgb(0x232329))
-            .rounded_lg()
-            .child(
-                div()
-                    .text_color(rgb(0xffffff))
-                    .child("DNS 切換".to_string()),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(0x9a9aa3))
-                    .child(self.dns_display.clone()),
-            );
-        let mut dns_row = div().flex().flex_row().flex_wrap().gap_2();
-        for preset in tools::DNS_PRESETS {
-            let preset_id = preset.id;
-            let label = format!("{}（{}）", preset.name, preset.primary);
-            dns_row = dns_row.child(
-                step_button(&label)
-                    .id(format!("tool-dns-{preset_id}"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.run_tool_ui("set-dns", &[preset_id], false, "DNS 切換");
-                        cx.notify();
-                    })),
-            );
+        // DNS 切換（可展開）
+        let dns_key = "dns".to_string();
+        let mut dns_card = fluent::card_shell(t).child(self.expander_header(
+            t,
+            cx,
+            dns_key.clone(),
+            Some(fluent::icon(Glyph::Globe, t.text)),
+            "DNS 伺服器",
+            Some(self.dns_display.clone()),
+            None,
+        ));
+        if self.expanded.contains(&dns_key) {
+            for preset in tools::DNS_PRESETS {
+                let preset_id = preset.id;
+                dns_card = dns_card.child(fluent::sub_row(
+                    t,
+                    preset.name,
+                    Some(format!("{} · {}", preset.primary, preset.secondary)),
+                    self.button(
+                        t,
+                        cx,
+                        format!("tool-dns-{preset_id}"),
+                        "套用",
+                        ButtonKind::Standard,
+                        move |this| this.run_tool_ui("set-dns", &[preset_id], false, "DNS 切換"),
+                    ),
+                ));
+            }
+            dns_card = dns_card.child(fluent::sub_row(
+                t,
+                "自動取得（DHCP）",
+                Some("交給路由器或網路自動指定。".to_string()),
+                self.button(
+                    t,
+                    cx,
+                    "tool-dns-dhcp".into(),
+                    "套用",
+                    ButtonKind::Standard,
+                    |this| this.run_tool_ui("set-dns", &["dhcp"], false, "DNS 切換"),
+                ),
+            ));
         }
-        dns_row = dns_row.child(
-            step_button("自動取得（DHCP）")
-                .id("tool-dns-dhcp")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.run_tool_ui("set-dns", &["dhcp"], false, "DNS 切換");
-                    cx.notify();
-                })),
-        );
-        dns_card = dns_card.child(dns_row);
-        column = column.child(dns_card);
+        page = page
+            .child(fluent::group_header(t, "網路"))
+            .child(fluent::group().child(dns_card));
 
         // Windows 選用功能
-        let mut feature_card = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .bg(rgb(0x232329))
-            .rounded_lg()
-            .child(
-                div()
-                    .text_color(rgb(0xffffff))
-                    .child("Windows 選用功能".to_string()),
-            );
+        let mut features = fluent::group();
         if self.feature_loading && self.feature_states.is_none() {
-            feature_card = feature_card.child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(0x9a9aa3))
-                    .child("狀態查詢中（DISM）…".to_string()),
-            );
+            features = features.child(fluent::card_row(
+                t,
+                Some(Glyph::Info),
+                "正在查詢狀態（DISM）…",
+                None,
+                div(),
+            ));
         }
         for feature in tools::WINDOWS_FEATURES {
             let state = self
                 .feature_states
                 .as_ref()
                 .and_then(|states| states.get(feature.id).copied());
-            let (button_label, enable) = match state {
-                Some(true) => ("已啟用 · 點此停用", false),
-                Some(false) => ("已停用 · 點此啟用", true),
-                None => ("狀態未知 · 點此啟用", true),
-            };
+            let enable = state != Some(true);
             let feature_id = feature.id;
             let feature_name = feature.name;
-            feature_card = feature_card.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .text_color(rgb(0xffffff))
-                                    .child(feature.name.to_string()),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(0x9a9aa3))
-                                    .child(feature.desc.to_string()),
-                            ),
-                    )
-                    .child(
-                        step_button(button_label)
-                            .id(format!("tool-feature-{feature_id}"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.run_tool_ui(
-                                    "set-feature",
-                                    &[feature_id, if enable { "on" } else { "off" }],
-                                    false,
-                                    feature_name,
-                                );
-                                cx.notify();
-                            })),
-                    ),
-            );
+            features = features.child(fluent::card_row(
+                t,
+                Some(Glyph::Apps),
+                feature.name,
+                Some(feature.desc.to_string()),
+                self.switch(
+                    t,
+                    cx,
+                    format!("tool-feature-{feature_id}"),
+                    state,
+                    move |this| {
+                        this.run_tool_ui(
+                            "set-feature",
+                            &[feature_id, if enable { "on" } else { "off" }],
+                            false,
+                            feature_name,
+                        )
+                    },
+                ),
+            ));
         }
-        column = column.child(feature_card);
+        page = page
+            .child(fluent::group_header(t, "Windows 選用功能"))
+            .child(features);
 
         // 修復工具
-        let mut repair_card = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .bg(rgb(0x232329))
-            .rounded_lg()
-            .child(
-                div()
-                    .text_color(rgb(0xffffff))
-                    .child("修復工具".to_string()),
-            );
+        let mut repairs = fluent::group();
         for tool in tools::REPAIR_TOOLS {
             let tool_id = tool.id;
             let tool_name = tool.name;
@@ -2877,42 +2698,26 @@ impl WinRestApp {
                 .as_deref()
                 .map(|key| key.starts_with(tool_id))
                 .unwrap_or(false);
-            repair_card = repair_card.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .child(div().text_color(rgb(0xffffff)).child(tool.name.to_string()))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(0x9a9aa3))
-                                    .child(tool.desc.to_string()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .px_3()
-                            .py_1()
-                            .bg(rgb(if armed { 0xd43d3d } else { 0x2e2e38 }))
-                            .rounded_md()
-                            .text_color(rgb(0xe8e8ea))
-                            .id(format!("tool-repair-{tool_id}"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.run_tool_ui(tool_id, &[], destructive, tool_name);
-                                cx.notify();
-                            }))
-                            .child(if armed { "確認執行？" } else { "執行" }.to_string()),
-                    ),
-            );
+            repairs = repairs.child(fluent::card_row(
+                t,
+                Some(Glyph::Repair),
+                tool.name,
+                Some(tool.desc.to_string()),
+                self.button(
+                    t,
+                    cx,
+                    format!("tool-repair-{tool_id}"),
+                    if armed { "確認執行？" } else { "執行" },
+                    if armed {
+                        ButtonKind::Danger
+                    } else {
+                        ButtonKind::Standard
+                    },
+                    move |this| this.run_tool_ui(tool_id, &[], destructive, tool_name),
+                ),
+            ));
         }
-        column = column.child(repair_card);
+        page = page.child(fluent::group_header(t, "修復")).child(repairs);
 
         // OneDrive 移除
         let onedrive_armed = self
@@ -2920,80 +2725,100 @@ impl WinRestApp {
             .as_deref()
             .map(|key| key.starts_with("remove-onedrive"))
             .unwrap_or(false);
-        column = column.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_3()
-                .bg(rgb(0x232329))
-                .rounded_lg()
-                .child(
-                    div()
-                        .text_color(rgb(0xffffff))
-                        .child("OneDrive 移除".to_string()),
-                )
-                .child(
-                    div().text_sm().text_color(rgb(0x9a9aa3)).child(
-                        "用官方解除安裝程式移除 OneDrive。檔案還在使用者資料夾的 OneDrive 目錄裡；\
-                    要裝回來可執行 winget install Microsoft.OneDrive。"
-                            .to_string(),
-                    ),
-                )
-                .child(
-                    div()
-                        .px_3()
-                        .py_1()
-                        .bg(rgb(if onedrive_armed { 0xd43d3d } else { 0x2e2e38 }))
-                        .rounded_md()
-                        .text_color(rgb(0xe8e8ea))
-                        .id("tool-remove-onedrive")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.run_tool_ui("remove-onedrive", &[], true, "OneDrive 移除");
-                            cx.notify();
-                        }))
-                        .child(
-                            if onedrive_armed {
-                                "確認移除？"
-                            } else {
-                                "移除 OneDrive"
-                            }
-                            .to_string(),
-                        ),
+        page.child(fluent::group_header(t, "OneDrive")).child(
+            fluent::group().child(fluent::card_row(
+                t,
+                Some(Glyph::Cloud),
+                "移除 OneDrive",
+                Some(
+                    "用官方解除安裝程式移除。檔案還在使用者資料夾的 OneDrive 目錄裡；\
+                     要裝回來可執行 winget install Microsoft.OneDrive。"
+                        .to_string(),
                 ),
-        );
-
-        div()
-            .flex_1()
-            .id("tools-scroll")
-            .overflow_y_scroll()
-            .child(column)
+                self.button(
+                    t,
+                    cx,
+                    "tool-remove-onedrive".into(),
+                    if onedrive_armed {
+                        "確認移除？"
+                    } else {
+                        "移除"
+                    },
+                    if onedrive_armed {
+                        ButtonKind::Danger
+                    } else {
+                        ButtonKind::Standard
+                    },
+                    |this| this.run_tool_ui("remove-onedrive", &[], true, "OneDrive 移除"),
+                ),
+            )),
+        )
     }
 }
 
 impl Render for WinRestApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = Theme::app();
         let content = match self.tab {
-            Tab::Volume => self.render_volume_tab(cx).into_any_element(),
-            Tab::Display => self.render_display_tab(cx).into_any_element(),
-            Tab::Settings => self.render_settings_tab(cx).into_any_element(),
-            Tab::Optimize => self.render_optimize_tab(cx).into_any_element(),
-            Tab::Battery => self.render_battery_tab(cx).into_any_element(),
-            Tab::Tools => self.render_tools_tab(cx).into_any_element(),
+            Tab::Volume => self.render_volume_page(t, cx),
+            Tab::Display => self.render_display_page(t, cx),
+            Tab::Settings => self.render_settings_page(t, cx),
+            Tab::Optimize => self.render_optimize_page(t, cx),
+            Tab::Battery => self.render_battery_page(t, cx),
+            Tab::Tools => self.render_tools_page(t, cx),
         };
-        div()
+        // 每個頁面（含最佳化子頁面）各自一個捲動位置。
+        let scroll_id = format!("page-{:?}-{:?}", self.tab, self.opt_page);
+        let mut main = div()
             .flex()
             .flex_col()
-            .gap_3()
-            .p_4()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(self.render_page_header(t, cx))
+            .child(
+                div()
+                    .id(scroll_id)
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .px(px(40.))
+                    .pb(px(28.))
+                    .child(content),
+            );
+        if !self.status.is_empty() {
+            main = main.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(40.))
+                    .py(px(10.))
+                    .border_t_1()
+                    .border_color(t.card_border)
+                    .child(fluent::small_icon(Glyph::Info, t.text_secondary))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(t.text_secondary)
+                            .child(self.status.clone()),
+                    ),
+            );
+        }
+        div()
+            .flex()
+            .flex_row()
             .size_full()
-            .bg(rgb(0x1a1a1f))
-            .text_color(rgb(0xe8e8ea))
+            .bg(t.window)
+            .text_color(t.text)
             .id("root")
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                if let Some(target) = this.drag {
-                    let fraction =
-                        fraction_from_position(event.position.x, window.bounds().size.width);
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
+                if let Some(target) = this.drag
+                    && let Some(fraction) =
+                        fraction_in(&this.slider_bounds, target, event.position.x)
+                {
                     this.apply_drag_value(target, fraction);
                     cx.notify();
                 }
@@ -3012,13 +2837,71 @@ impl Render for WinRestApp {
                     cx.notify();
                 }),
             )
-            .child(self.render_header(cx))
-            .child(content)
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(0x9a9aa3))
-                    .child(self.status.clone()),
-            )
+            .child(self.render_nav(t, cx))
+            .child(main)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{point, size};
+
+    #[test]
+    fn slider_fraction_follows_track_bounds() {
+        let bounds = Bounds::new(point(px(500.), px(80.)), size(px(200.), px(32.)));
+        assert_eq!(fraction_in_bounds(bounds, px(500.)), Some(0.0));
+        assert_eq!(fraction_in_bounds(bounds, px(600.)), Some(0.5));
+        assert_eq!(fraction_in_bounds(bounds, px(700.)), Some(1.0));
+        // 拖出軌道外：夾在 0～1。
+        assert_eq!(fraction_in_bounds(bounds, px(100.)), Some(0.0));
+        assert_eq!(fraction_in_bounds(bounds, px(900.)), Some(1.0));
+        let empty = Bounds::new(point(px(0.), px(0.)), size(px(0.), px(0.)));
+        assert_eq!(fraction_in_bounds(empty, px(10.)), None);
+    }
+
+    #[test]
+    fn slider_fraction_needs_painted_bounds() {
+        let map: SliderBounds = Rc::new(RefCell::new(HashMap::new()));
+        let target = DragTarget {
+            kind: DragKind::Session,
+            index: 2,
+        };
+        assert_eq!(fraction_in(&map, target, px(50.)), None);
+        map.borrow_mut().insert(
+            target,
+            Bounds::new(point(px(0.), px(0.)), size(px(100.), px(32.))),
+        );
+        assert_eq!(fraction_in(&map, target, px(25.)), Some(0.25));
+    }
+
+    #[test]
+    fn nav_titles_and_opt_groups_are_complete() {
+        assert_eq!(tab_title(Tab::Optimize), "最佳化");
+        assert_eq!(tab_title(Tab::Tools), "工具");
+        // 每個自訂項目與最佳化項目都要出現在某個子頁面裡，不能因為改版面而漏掉。
+        for item in optimize::CUSTOMIZE_ITEMS {
+            let found = OPT_GROUPS.iter().any(|g| match &g.kind {
+                OptGroupKind::Customize { category, sections } => {
+                    *category == item.category && sections.contains(&item.section)
+                }
+                OptGroupKind::Batch(_) => false,
+            });
+            assert!(found, "自訂項目 {} 沒有出現在任何子頁面", item.id);
+        }
+        for item in optimize::OPTIMIZE_ITEMS {
+            let found = OPT_GROUPS
+                .iter()
+                .any(|g| matches!(g.kind, OptGroupKind::Batch(b) if b == item.batch))
+                && OPT_CATEGORIES.iter().any(|(c, _)| *c == item.category);
+            assert!(found, "最佳化項目 {} 沒有出現在任何子頁面", item.id);
+        }
+    }
+
+    #[test]
+    fn step_cycles_within_range() {
+        assert_eq!(cycle_step(5, 1), 10);
+        assert_eq!(cycle_step(25, 1), 25);
+        assert_eq!(cycle_step(1, -1), 1);
     }
 }
