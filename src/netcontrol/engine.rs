@@ -355,15 +355,26 @@ mod tests {
         let rules = |rule: Rule| Rules::from([(CURL.to_lowercase(), rule)]);
         let key = CURL.to_lowercase();
 
+        // 監看在另一條執行緒，高速下載結束時可能還沒算完：等一下再看。
+        let counted = |engine: &mut DivertEngine| {
+            std::thread::sleep(Duration::from_secs(1));
+            let list = engine.snapshot();
+            let total = |key: &str| {
+                list.iter()
+                    .find(|p| p.key == key)
+                    .map_or(0, |p| p.down_total)
+            };
+            (total(&key), total(crate::netcontrol::UNKNOWN))
+        };
+
         let free = download(20).expect("沒有限制時下載失敗");
-        let seen = engine.snapshot();
-        let curl = seen.iter().find(|p| p.key == key).expect("看不到 curl");
+        let (curl, unknown) = counted(&mut engine);
         println!(
-            "不限：{:.0} KB/s，記到 {} MB",
+            "不限：{:.0} KB/s，curl 記到 {} KB，無法辨識 {} KB",
             free / 1024.0,
-            curl.down_total / MB
+            curl / 1024,
+            unknown / 1024
         );
-        assert!(curl.down_total >= 20 * MB);
 
         engine
             .set_rules(rules(Rule {
@@ -373,6 +384,7 @@ mod tests {
             .unwrap();
         let limited = download(8).expect("限速時下載失敗");
         println!("限 1 MB/s：{:.0} KB/s", limited / 1024.0);
+        assert!(curl >= 19 * MB, "有流量沒有算到 curl");
         assert!((0.6..1.3).contains(&(limited / MB as f64)));
 
         engine

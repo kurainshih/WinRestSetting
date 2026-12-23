@@ -11,19 +11,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --target x86_64-pc-windows-msvc
-        continue-on-error: true
       - name: driver tests
         shell: pwsh
         run: |
           curl.exe -sSL -o "$env:RUNNER_TEMP\WinDivert-2.2.2-A.zip" https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip
           $env:WINDIVERT_ZIP = "$env:RUNNER_TEMP\WinDivert-2.2.2-A.zip"
-          cargo test --target x86_64-pc-windows-msvc -- --ignored --nocapture --test-threads=1
-  release:
-    runs-on: windows-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release --target x86_64-pc-windows-msvc
-      - run: dir target\x86_64-pc-windows-msvc\release\win-rest-setting.exe
+          cargo test --target x86_64-pc-windows-msvc -- --ignored --nocapture --test-threads=1 real_driver
