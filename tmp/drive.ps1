@@ -32,8 +32,12 @@ $w=Panel
 if($w){ $x=$w[0]; $y=$w[1]
  [W]::Click($x+150,$y+190); Start-Sleep 2; Note 'traffic-2-program'
  $w=Panel; [W]::Click($w[0]+24,$w[1]+24); Start-Sleep 2; Note 'traffic-3-back'
- $w=Panel; [W]::Click($w[0]+328,$w[1]+24); Start-Sleep 4; Note 'traffic-4-gear'
+ $w=Panel; [W]::Click($w[0]+336,$w[1]+24); Start-Sleep 4; Note 'traffic-4-gear'
+ [W]::Click(907,327); Start-Sleep 20; Note 'page-5-started'
+ [W]::Click(500,510); Start-Sleep 3; Note 'page-6-program'
 }
+Get-Process win-rest-setting -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.Path)" }
 Stop
-foreach($k in 'volume','display'){ Run $k; Note $k; Stop }
+Run volume; Note 'volume'; $w=Panel; if($w){ [W]::Click($w[0]+150,$w[1]+62); Start-Sleep 2; Note 'volume-2-menu'; [W]::Click($w[0]+150,$w[1]+62) }; Stop
+Run display; Note 'display'; Stop
 Get-Content "$out\traffic.log" | Select-Object -First 40
