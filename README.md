@@ -6,8 +6,8 @@
 - **螢幕**：逐螢幕亮度，參考 [Twinkle Tray](https://github.com/xanderfrangos/twinkle-tray)，外接螢幕用 DDC/CI（VCP `0x10`），筆電內建螢幕用 WMI（`WmiMonitorBrightness` / `WmiSetBrightness`），整個以 Rust 重寫。
 - **UI**：[GPUI 0.3](https://github.com/zed-industries/gpui)（Zed 的 UI 框架，2026-12-09 獨立發版，Windows 列為 first-class）。
 - **工作列彈出面板（EarTrumpet 風格）**：工作列右下角的網速旁邊有兩個圖示。點一下喇叭跳出音量面板（目前輸出／輸入裝置與切換、主音量＋逐程式音量），點一下太陽跳出螢幕面板（每台螢幕的名稱與亮度、多螢幕時切換顯示方式、「更多顯示設定」）；面板貼著工作列出現，點外面或按 Esc 就收起，跟隨系統深淺色。
-- **工作列網速**：工作列右下角（通知區域左邊）即時顯示上傳 ↑／下載 ↓ 速度，每秒更新，跟隨工作列深淺色；右鍵選單「工作列網速」或設定分頁可以開關。放進工作列的做法參考 [Tramoing](https://github.com/kkltgood/tramoing) 與 [LiteMonitor](https://github.com/Diorser/LiteMonitor)（兩者皆 MIT），程式碼自己寫。
-- **各軟體的網路流量與限速**：點工作列上的網速，跳出網路面板，列出每個軟體的上傳／下載速度與累計量；點進某個軟體可以設最大下載、最大上傳，或直接關掉它的網路。參考 [Throttle](https://github.com/FrancescoCoding/Throttle)（MIT），用 [WinDivert](https://github.com/basil00/WinDivert) 驅動攔封包，需要系統管理員權限（見下方「各軟體的網路流量與限速」）。
+- **工作列網速**：工作列右下角（通知區域左邊）即時顯示上傳 ↑／下載 ↓ 速度，每秒更新，跟隨工作列深淺色；右鍵選單「工作列網速」或設定視窗的「網路」頁可以開關。放進工作列的做法參考 [Tramoing](https://github.com/kkltgood/tramoing) 與 [LiteMonitor](https://github.com/Diorser/LiteMonitor)（兩者皆 MIT），程式碼自己寫。
+- **各軟體的網路流量與限速**：點工作列上的網速，跳出網路面板，列出每個軟體的上傳／下載速度與累計量；點進某個軟體可以設最大下載、最大上傳，或直接關掉它的網路；設定視窗的「網路」頁也能做一樣的事。參考 [Throttle](https://github.com/FrancescoCoding/Throttle)（MIT），用 [WinDivert](https://github.com/basil00/WinDivert) 驅動攔封包，需要系統管理員權限（見下方「各軟體的網路流量與限速」）。
 - **系統匣**：程式常駐在工作列，右鍵選單操作；支援開機啟動（HKCU Run 登錄機碼）與全域快捷鍵（Ctrl+Alt+↑/↓ 音量、Ctrl+Alt+M 靜音、Ctrl+Alt+Shift+↑/↓ 亮度）。
 - **細部設定**：「設定」分頁可調逐程式預設音量／靜音／步進、逐螢幕亮度上下限／步進；支援音量正規化（依峰值自動微調）與亮度排程（依時間自動調暗，支援跨夜）。
 - **裝置電量**：「裝置電量」分頁顯示無線滑鼠／鍵盤／耳機／手把電量（藍牙裝置屬性、XInput、HID 標準電量 usage 三條通用路徑），背景每 60 秒檢查，低電量跳氣球通知；可調門檻、可隱藏裝置。參考 [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) 的功能構想，程式碼 clean-room 重寫（對方是 GPL-3.0，不翻譯其原始碼）。
@@ -60,6 +60,10 @@ cargo run --release
 - **最大下載／最大上傳**：拖曳滑桿或滾輪調整，5 KB/s 到 100 MB/s，最右邊是不限；拖的時候就會生效。
 - **移除這個軟體的限制**：一次清掉上面的設定。
 
+設定視窗的「網路」頁是同一份清單與限制（點軟體卡片展開），面板右上角的齒輪會直接打開那一頁。
+
+![設定視窗的「網路」頁](docs/screenshots/main-network-dark.png)
+
 限制依執行檔路徑記在 `settings.json` 的 `net_rules`，但**只有監看運作中才有效**：按「停止監看並解除所有限制」、離開 WinRestSetting、或程式當掉，所有軟體的網路都會馬上恢復正常。下次按「開始」會再套用。
 
 右鍵選單的「設定…」會開 1000×700 的設定視窗，版面照 Windows 11「設定」App：左邊是導覽清單，右邊是頁面標題、群組標題和一張張圓角卡片（左邊圖示、標題、說明，右邊開關／按鈕／滑桿），亮色／暗色跟著 Windows「應用程式模式」。
@@ -70,7 +74,8 @@ cargo run --release
 | --- | --- |
 | 音量 | 主音量、逐程式音量；拖曳滑桿或滑鼠滾輪調整，點喇叭圖示切換靜音 |
 | 螢幕亮度 | 逐螢幕亮度；拖曳滑桿或滑鼠滾輪調整 |
-| 設定 | 開機啟動、工作列網速、音量正規化；逐程式／逐螢幕細部設定與亮度排程（點卡片展開） |
+| 網路 | 工作列網速開關、流量監看的開始與停止、各軟體的速度；點軟體展開可以設最大下載／上傳、斷網、移除限制 |
+| 設定 | 開機啟動、音量正規化；逐程式／逐螢幕細部設定與亮度排程（點卡片展開） |
 | 最佳化 | 自訂 47 項＋最佳化 81 項，分成 9 個子頁面（點卡片進入，標題列可點「最佳化」回上一層）；開關型項目點一下切換，選項型項目展開後直接選 |
 | 裝置電量 | 無線裝置電量、低電量提醒門檻、隱藏裝置 |
 | 工具 | 系統還原點、DNS 切換、Windows 選用功能、修復工具、OneDrive 移除 |
@@ -93,6 +98,9 @@ src/
 ├── theme.rs           # 讀取系統（工作列）與應用程式的深淺色
 ├── fluent.rs          # Windows 11 設定頁風格的元件：配色、圖示、卡片、開關、滑桿
 ├── ui.rs              # 設定視窗：左側導覽＋各頁面（音量、亮度、設定、最佳化、電量、工具）
+├── ui/
+│   └── network.rs     # 「網路」頁：工作列網速、流量監看、各軟體的限速與斷網
+├── traffic.rs         # 各軟體流量的清單、文字與限制（網路面板與「網路」頁共用）
 ├── audio.rs           # 音量 trait：AudioController（平台分派）
 ├── audio/
 │   ├── windows.rs     # Core Audio 實作

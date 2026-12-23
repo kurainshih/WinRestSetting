@@ -70,7 +70,7 @@ impl NetworkPage {
 
     /// 下一次更新時重讀連線清單（「重新整理」）。
     pub(super) fn reload(&mut self) {
-        self.traffic.restart();
+        self.traffic.reread();
     }
 
     fn fraction_at(&self, target: &LimitTarget, x: Pixels) -> Option<f32> {
@@ -86,7 +86,7 @@ fn card_key(program: &str) -> String {
 impl WinRestApp {
     /// 切到「網路」頁：馬上讀一次，之後每秒更新，直到離開。
     pub(super) fn start_network(&mut self, cx: &mut Context<Self>) {
-        self.network.reload();
+        self.network.traffic.restart();
         self.refresh_network(cx);
         self.network.tick = Some(cx.spawn(async move |this, cx| {
             loop {

@@ -218,6 +218,11 @@ impl Traffic {
     pub fn restart(&mut self) {
         self.meter.reset();
         self.total = None;
+        self.reread();
+    }
+
+    /// 下一次更新時就重讀連線清單，不等 `CONNECTED_INTERVAL`。
+    pub fn reread(&mut self) {
         self.ticks = 0;
     }
 
