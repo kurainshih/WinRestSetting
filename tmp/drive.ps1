@@ -33,8 +33,11 @@ if($w){ $x=$w[0]; $y=$w[1]
  [W]::Click($x+150,$y+190); Start-Sleep 2; Note 'traffic-2-program'
  $w=Panel; [W]::Click($w[0]+24,$w[1]+24); Start-Sleep 2; Note 'traffic-3-back'
  $w=Panel; [W]::Click($w[0]+336,$w[1]+24); Start-Sleep 4; Note 'traffic-4-gear'
- [W]::Click(907,327); Start-Sleep 20; Note 'page-5-started'
- [W]::Click(500,510); Start-Sleep 3; Note 'page-6-program'
+ [W]::Click(907,327); Start-Sleep 15; [W]::Click(300,8); Start-Sleep 2; Note 'page-5-started'
+ [W]::Click(500,505); Start-Sleep 2; Note 'page-6-program'
+ [W]::Click(860,625); Start-Sleep 3; Note 'page-7-limit'
+ Get-Content "$env:APPDATA\WinRestSetting\settings.json" | Select-String -Context 0,8 net_rules
+ [W]::Click(907,327); Start-Sleep 3; Note 'page-8-stopped'
 }
 Get-Process win-rest-setting -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.Path)" }
 Stop
