@@ -321,3 +321,73 @@ fn release_packets(divert: &Divert, shared: &Shared, done: &AtomicBool) {
         std::thread::sleep(DRAIN_INTERVAL);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::netcontrol::Rule;
+
+    /// 用真的 WinDivert 驅動限制 Windows 內建的 curl。要系統管理員權限、網路，
+    /// 並先下載官方 zip：`WINDIVERT_ZIP=C:\…\WinDivert-2.2.2-A.zip cargo test -- --ignored real_driver`。
+    #[test]
+    #[ignore]
+    fn real_driver_limits_and_blocks_curl() {
+        const CURL: &str = r"C:\Windows\System32\curl.exe";
+        const MB: u64 = 1024 * 1024;
+        let zip = std::env::var_os("WINDIVERT_ZIP").expect("要設 WINDIVERT_ZIP");
+        let dir = driver::install_dir().unwrap();
+        driver::install(Some(Path::new(&zip)), &dir).unwrap();
+        let mut engine = DivertEngine::start(&dir.join(driver::DLL_NAME)).unwrap();
+        // 下載幾個 MB，回傳平均速度（位元組／秒）；失敗回傳 None。
+        let download = |megabytes: u64| -> Option<f64> {
+            let url = format!(
+                "https://speed.cloudflare.com/__down?bytes={}",
+                megabytes * MB
+            );
+            let output = std::process::Command::new(CURL)
+                .args(["-sf", "--max-time", "40", "--connect-timeout", "6"])
+                .args(["-o", "NUL", "-w", "%{speed_download}", &url])
+                .output()
+                .unwrap();
+            let speed = String::from_utf8_lossy(&output.stdout).trim().parse().ok();
+            speed.filter(|_| output.status.success())
+        };
+        let rules = |rule: Rule| Rules::from([(CURL.to_lowercase(), rule)]);
+        let key = CURL.to_lowercase();
+
+        let free = download(20).expect("沒有限制時下載失敗");
+        let seen = engine.snapshot();
+        let curl = seen.iter().find(|p| p.key == key).expect("看不到 curl");
+        println!(
+            "不限：{:.0} KB/s，記到 {} MB",
+            free / 1024.0,
+            curl.down_total / MB
+        );
+        assert!(curl.down_total >= 20 * MB);
+
+        engine
+            .set_rules(rules(Rule {
+                down: Some(MB),
+                ..Rule::default()
+            }))
+            .unwrap();
+        let limited = download(8).expect("限速時下載失敗");
+        println!("限 1 MB/s：{:.0} KB/s", limited / 1024.0);
+        assert!((0.6..1.3).contains(&(limited / MB as f64)));
+
+        engine
+            .set_rules(rules(Rule {
+                blocked: true,
+                ..Rule::default()
+            }))
+            .unwrap();
+        assert_eq!(download(1), None, "斷網後還能下載");
+
+        engine.set_rules(Rules::new()).unwrap();
+        let after = download(20).expect("解除後下載失敗");
+        println!("解除後：{:.0} KB/s", after / 1024.0);
+        assert!(after > limited * 2.0);
+        drop(engine);
+        assert!(download(1).is_some(), "引擎結束後網路沒有恢復");
+    }
+}
