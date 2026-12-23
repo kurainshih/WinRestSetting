@@ -5,15 +5,22 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
+  panel:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [before]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: dtolnay/rust-toolchain@stable
-      - name: driver tests
-        shell: pwsh
-        run: |
-          curl.exe -sSL -o "$env:RUNNER_TEMP\WinDivert-2.2.2-A.zip" https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip
-          $env:WINDIVERT_ZIP = "$env:RUNNER_TEMP\WinDivert-2.2.2-A.zip"
-          cargo test --target x86_64-pc-windows-msvc -- --ignored --nocapture --test-threads=1 real_driver
+      - if: matrix.variant == 'before'
+        run: git checkout origin/main -- src
+      - run: python tmp/harness.py
+      - run: cargo build --target x86_64-pc-windows-msvc
+      - shell: pwsh
+        run: ./tmp/drive.ps1 -exe "$pwd\target\x86_64-pc-windows-msvc\debug\win-rest-setting.exe" -out "$pwd\shots"
+      - uses: actions/upload-artifact@v4
+        with: { name: "shots-${{ matrix.variant }}", path: shots }
