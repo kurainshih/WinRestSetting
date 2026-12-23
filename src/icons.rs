@@ -1,4 +1,4 @@
-//! 系統匣圖示的點陣繪製（純 Rust，不依賴平台 API）。
+//! 系統匣與工作列圖示的點陣繪製（純 Rust，不依賴平台 API）。
 //!
 //! 跟 Windows 內建的匣圖示一樣是「單色字形＋透明背景」：深色工作列畫白色、
 //! 淺色工作列畫黑色（`Glyph::rgba` 的 `light_taskbar`）。每個像素用 4×4
@@ -61,34 +61,38 @@ impl Glyph {
         }
     }
 
-    /// 畫成 `ICON_SIZE`×`ICON_SIZE` 的 RGBA（未預乘 alpha）。
-    pub fn rgba(&self, light_taskbar: bool) -> Vec<u8> {
+    /// 畫成 `size`×`size`，每個像素是覆蓋率（0~255）。
+    pub fn coverage(&self, size: u32) -> Vec<u8> {
         const SAMPLES: u32 = 4;
-        let color: u8 = if light_taskbar { 0x1c } else { 0xff };
-        let mut out = vec![0u8; (ICON_SIZE * ICON_SIZE * 4) as usize];
-        let size = ICON_SIZE as f32;
-        for py in 0..ICON_SIZE {
-            for px in 0..ICON_SIZE {
+        let mut out = vec![0u8; (size * size) as usize];
+        for py in 0..size {
+            for px in 0..size {
                 let mut hits = 0u32;
                 for sy in 0..SAMPLES {
                     for sx in 0..SAMPLES {
-                        let x = (px as f32 + (sx as f32 + 0.5) / SAMPLES as f32) / size;
-                        let y = (py as f32 + (sy as f32 + 0.5) / SAMPLES as f32) / size;
+                        let x = (px as f32 + (sx as f32 + 0.5) / SAMPLES as f32) / size as f32;
+                        let y = (py as f32 + (sy as f32 + 0.5) / SAMPLES as f32) / size as f32;
                         if self.contains(x, y) {
                             hits += 1;
                         }
                     }
                 }
-                if hits > 0 {
-                    let i = ((py * ICON_SIZE + px) * 4) as usize;
-                    out[i] = color;
-                    out[i + 1] = color;
-                    out[i + 2] = color;
-                    out[i + 3] = (hits * 255 / (SAMPLES * SAMPLES)) as u8;
-                }
+                out[(py * size + px) as usize] = (hits * 255 / (SAMPLES * SAMPLES)) as u8;
             }
         }
         out
+    }
+
+    /// 畫成 `ICON_SIZE`×`ICON_SIZE` 的 RGBA（未預乘 alpha）。
+    pub fn rgba(&self, light_taskbar: bool) -> Vec<u8> {
+        let color: u8 = if light_taskbar { 0x1c } else { 0xff };
+        self.coverage(ICON_SIZE)
+            .into_iter()
+            .flat_map(|alpha| match alpha {
+                0 => [0; 4],
+                _ => [color, color, color, alpha],
+            })
+            .collect()
     }
 }
 

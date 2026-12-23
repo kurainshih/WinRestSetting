@@ -56,25 +56,73 @@ fn quote_arg(arg: &str) -> String {
 /// `on_exit` 在背景執行緒被呼叫：`Ok(結束代碼)`，或 `Err(原因)`（例如拒絕了 UAC）。
 #[cfg(windows)]
 pub fn run_elevated(args: &[&str], on_exit: impl FnOnce(Result<u32, String>) + Send + 'static) {
-    let params = args
-        .iter()
-        .map(|a| quote_arg(a))
-        .collect::<Vec<_>>()
-        .join(" ");
-    std::thread::spawn(move || on_exit(run_and_wait(&params)));
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    std::thread::spawn(move || {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        on_exit(launch_elevated(&args).map(|process| process.wait()));
+    });
+}
+
+/// 已經提權啟動的程序；drop 只關 handle，不會結束它。
+#[cfg(windows)]
+pub struct Elevated(windows::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl Elevated {
+    pub fn pid(&self) -> u32 {
+        unsafe { windows::Win32::System::Threading::GetProcessId(self.0) }
+    }
+
+    pub fn is_running(&self) -> bool {
+        use windows::Win32::Foundation::WAIT_TIMEOUT;
+        use windows::Win32::System::Threading::WaitForSingleObject;
+        unsafe { WaitForSingleObject(self.0, 0) == WAIT_TIMEOUT }
+    }
+
+    /// 等它結束，回傳結束代碼。
+    fn wait(&self) -> u32 {
+        use windows::Win32::System::Threading::{
+            GetExitCodeProcess, INFINITE, WaitForSingleObject,
+        };
+        let mut code = 0u32;
+        // 沒拿到 handle（極少見）：當作已啟動，只是不知道何時結束。
+        if !self.0.is_invalid() {
+            unsafe {
+                WaitForSingleObject(self.0, INFINITE);
+                let _ = GetExitCodeProcess(self.0, &mut code);
+            }
+        }
+        code
+    }
 }
 
 #[cfg(windows)]
-fn run_and_wait(params: &str) -> Result<u32, String> {
-    use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED};
+impl Drop for Elevated {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            unsafe {
+                let _ = windows::Win32::Foundation::CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+/// 以 UAC 提權重啟自己，帶上 `args`；會等到使用者回應 UAC 才回傳，請在背景執行緒呼叫。
+#[cfg(windows)]
+pub fn launch_elevated(args: &[&str]) -> Result<Elevated, String> {
+    use windows::Win32::Foundation::ERROR_CANCELLED;
     use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-    use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
     use windows::Win32::UI::Shell::{
         SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
     };
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, w};
 
+    let params = args
+        .iter()
+        .map(|a| quote_arg(a))
+        .collect::<Vec<_>>()
+        .join(" ");
     // ShellExecuteEx 可能交給 Shell 擴充處理，官方建議在 STA 執行緒呼叫。
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -98,17 +146,7 @@ fn run_and_wait(params: &str) -> Result<u32, String> {
             format!("提權失敗：{e}")
         });
     }
-    if info.hProcess.is_invalid() {
-        // 沒拿到 handle（極少見）：當作已啟動，只是不知道何時結束。
-        return Ok(0);
-    }
-    let mut code = 0u32;
-    unsafe {
-        WaitForSingleObject(info.hProcess, INFINITE);
-        let _ = GetExitCodeProcess(info.hProcess, &mut code);
-        let _ = CloseHandle(info.hProcess);
-    }
-    Ok(code)
+    Ok(Elevated(info.hProcess))
 }
 
 #[cfg(not(windows))]

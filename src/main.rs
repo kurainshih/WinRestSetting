@@ -43,6 +43,7 @@ mod elevate;
 mod fluent;
 mod flyout;
 mod icons;
+mod netcontrol;
 mod netspeed;
 mod normalize;
 mod notify;
@@ -53,6 +54,7 @@ mod process;
 mod schedule;
 mod settings;
 mod startup;
+mod taskbar_layout;
 mod taskbar_speed;
 mod theme;
 mod tools;
@@ -220,7 +222,7 @@ fn acquire_single_instance() -> bool {
             MessageBoxW(
                 None,
                 w!(
-                    "WinRestSetting 已經在執行了。\n\n點工作列右下角的喇叭或太陽圖示（可能收在「^」裡）；在圖示上按右鍵選「設定…」可以開設定視窗。"
+                    "WinRestSetting 已經在執行了。\n\n點工作列右下角的網速、喇叭或太陽（放不下時會收在「^」裡）；在上面按右鍵選「設定…」可以開設定視窗。"
                 ),
                 w!("WinRestSetting"),
                 MB_OK | MB_ICONINFORMATION,
@@ -259,6 +261,12 @@ fn main() {
                 std::process::exit(1);
             }
         }
+    }
+
+    // 提權 helper 模式：各軟體的流量監看與限制（沒有視窗，主程式結束就跟著結束）。
+    #[cfg(windows)]
+    if args.len() >= 3 && args[1] == "--netctl" {
+        std::process::exit(netcontrol::run_helper(&args[2..]));
     }
 
     // 只允許一份在跑：開機啟動後又手動點兩下，會變成兩組匣圖示、兩個背景引擎互搶設定。
@@ -303,6 +311,16 @@ fn main() {
                 // 其他平台沒有系統匣（開發預覽）：直接開主視窗。
                 show_main_window(cx, &main, req_tx.clone(), cmd_tx.clone());
                 cx.activate(true);
+                // 開發預覽：`WINREST_FLYOUT=traffic`（或 volume／display）順便打開面板。
+                let kind = match std::env::var("WINREST_FLYOUT").as_deref() {
+                    Ok("traffic") => Some(flyout::FlyoutKind::Traffic),
+                    Ok("volume") => Some(flyout::FlyoutKind::Volume),
+                    Ok("display") => Some(flyout::FlyoutKind::Display),
+                    _ => None,
+                };
+                if let Some(kind) = kind {
+                    flyout::show(cx, &flyouts, kind, None, cmd_tx.clone());
+                }
             }
 
             // Bridge：把匣執行緒的命令轉進 GPUI。一條小執行緒阻塞等 std channel，
@@ -325,6 +343,8 @@ fn main() {
                         TrayCommand::Quit => {
                             // 先把工作列上的網速拿掉（Win10 會把工作列按鈕區改回原本大小）。
                             taskbar_speed::shutdown();
+                            // 流量控制的 helper 會跟著結束，所有限制解除。
+                            netcontrol::stop();
                             let _ = req_tx.send(TrayRequest::Shutdown);
                             cx.update(|cx| cx.quit());
                             return;
@@ -332,6 +352,10 @@ fn main() {
                         TrayCommand::ToggleFlyout { kind, anchor } => {
                             let cmd_tx = cmd_tx.clone();
                             cx.update(|cx| flyout::toggle(cx, &flyouts, kind, anchor, cmd_tx));
+                        }
+                        TrayCommand::OpenFlyout { kind, anchor } => {
+                            let cmd_tx = cmd_tx.clone();
+                            cx.update(|cx| flyout::show(cx, &flyouts, kind, anchor, cmd_tx));
                         }
                         TrayCommand::ShowWindow => {
                             let (req_tx, cmd_tx) = (req_tx.clone(), cmd_tx.clone());

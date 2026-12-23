@@ -1,7 +1,8 @@
-//! 工作列彈出視窗（v0.10）：EarTrumpet 風格的音量面板與 Twinkle Tray 風格的亮度面板。
+//! 工作列彈出視窗（v0.10）：EarTrumpet 風格的音量面板、Twinkle Tray 風格的亮度面板，
+//! 以及各軟體的網路流量面板（v0.15，`flyout/traffic.rs`）。
 //!
 //! 行為跟 Windows 內建的音量／網路彈出視窗一樣：
-//! - 左鍵點系統匣的喇叭圖示 → 音量面板；點太陽圖示 → 亮度面板。
+//! - 左鍵點喇叭圖示 → 音量面板；點太陽圖示 → 亮度面板；點網速 → 網路面板。
 //! - 面板貼在工作列旁（工作列在下就出現在右下角、在左就出現在左下角…），
 //!   出現在被點的匣圖示所在的那台螢幕上。
 //! - 點面板以外的地方（面板失去焦點）或按 Esc 就收起來；再點一次同一個圖示也會收起。
@@ -18,6 +19,8 @@
 //! 最下面的「更多顯示設定」開 Windows 的「顯示器」設定頁。
 //!
 //! 面板改的值會寫進 `settings.json`（跟主視窗同一份），再通知主視窗重讀設定。
+
+mod traffic;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -38,6 +41,7 @@ use crate::display::{self, Monitor, Projection, ProjectionMode};
 use crate::settings::{self, Settings};
 use crate::theme;
 use crate::tray::TrayCommand;
+use traffic::TrafficFlyout;
 
 // ---------- 版面常數（邏輯像素） ----------
 
@@ -151,6 +155,17 @@ impl Palette {
     }
 }
 
+impl Palette {
+    /// 強調色底上的字：深色模式的強調色很亮，要用深色字才看得清楚。
+    fn on_accent(&self) -> Rgba {
+        if self.text == rgb(0xffffff) {
+            rgb(0x000000)
+        } else {
+            rgb(0xffffff)
+        }
+    }
+}
+
 // ---------- 圖示字形 ----------
 
 /// Windows 內建的圖示字型（Win10／Win11 都有），EarTrumpet 也是用它。
@@ -166,8 +181,12 @@ enum Icon {
     Microphone,
     ChevronDown,
     ChevronUp,
+    ChevronRight,
+    Back,
     Check,
     OpenInNew,
+    Stop,
+    Undo,
 }
 
 impl Icon {
@@ -188,6 +207,10 @@ impl Icon {
                 Icon::Microphone => "\u{E720}",
                 Icon::ChevronDown => "\u{E70D}",
                 Icon::ChevronUp => "\u{E70E}",
+                Icon::ChevronRight => "\u{E76C}",
+                Icon::Back => "\u{E72B}",
+                Icon::Stop => "\u{E71A}",
+                Icon::Undo => "\u{E7A7}",
                 Icon::Check => "\u{E73E}",
                 Icon::OpenInNew => "\u{E8A7}",
             }
@@ -201,6 +224,10 @@ impl Icon {
                 Icon::Microphone => "◎",
                 Icon::ChevronDown => "▾",
                 Icon::ChevronUp => "▴",
+                Icon::ChevronRight => "›",
+                Icon::Back => "←",
+                Icon::Stop => "■",
+                Icon::Undo => "↺",
                 Icon::Check => "✓",
                 Icon::OpenInNew => "↗",
             }
@@ -414,11 +441,14 @@ fn persist(cmd_tx: &Option<mpsc::Sender<TrayCommand>>, update: impl FnOnce(&mut 
 pub enum FlyoutKind {
     Volume,
     Display,
+    /// 各軟體的網路流量。
+    Traffic,
 }
 
 enum OpenFlyout {
     Volume(WindowHandle<VolumeFlyout>),
     Display(WindowHandle<DisplayFlyout>),
+    Traffic(WindowHandle<TrafficFlyout>),
 }
 
 impl OpenFlyout {
@@ -426,6 +456,7 @@ impl OpenFlyout {
         match self {
             OpenFlyout::Volume(_) => FlyoutKind::Volume,
             OpenFlyout::Display(_) => FlyoutKind::Display,
+            OpenFlyout::Traffic(_) => FlyoutKind::Traffic,
         }
     }
 
@@ -433,6 +464,7 @@ impl OpenFlyout {
         match self {
             OpenFlyout::Volume(h) => h.window_id(),
             OpenFlyout::Display(h) => h.window_id(),
+            OpenFlyout::Traffic(h) => h.window_id(),
         }
     }
 
@@ -441,6 +473,7 @@ impl OpenFlyout {
         match self {
             OpenFlyout::Volume(h) => h.update(cx, |_, _, _| ()).is_ok(),
             OpenFlyout::Display(h) => h.update(cx, |_, _, _| ()).is_ok(),
+            OpenFlyout::Traffic(h) => h.update(cx, |_, _, _| ()).is_ok(),
         }
     }
 
@@ -450,6 +483,9 @@ impl OpenFlyout {
                 let _ = h.update(cx, |_, window, _| window.remove_window());
             }
             OpenFlyout::Display(h) => {
+                let _ = h.update(cx, |_, window, _| window.remove_window());
+            }
+            OpenFlyout::Traffic(h) => {
                 let _ = h.update(cx, |_, window, _| window.remove_window());
             }
         }
@@ -463,6 +499,8 @@ impl OpenFlyout {
             OpenFlyout::Display(h) => {
                 let _ = h.update(cx, |view, window, cx| view.reload(window, cx));
             }
+            // 流量自己每秒更新，跟音量、亮度的變化無關。
+            OpenFlyout::Traffic(_) => {}
         }
     }
 }
@@ -526,6 +564,12 @@ pub fn toggle(
             });
             cx.spawn(async move |_| task.await.map(OpenFlyout::Display))
         }
+        FlyoutKind::Traffic => {
+            let task = open_window(cx, flyouts, move |window, cx, shared| {
+                TrafficFlyout::new(window, cx, shared, anchor, Some(cmd_tx))
+            });
+            cx.spawn(async move |_| task.await.map(OpenFlyout::Traffic))
+        }
     };
     // GPUI 開窗是非同步的：開好之前再點圖示就略過，免得開出兩個。
     flyouts.borrow_mut().opening = true;
@@ -537,6 +581,30 @@ pub fn toggle(
         state.open = opened;
     })
     .detach();
+}
+
+/// 打開面板；同一個已經開著就不動（`toggle` 會把它收起來）。
+pub fn show(
+    cx: &mut App,
+    flyouts: &SharedFlyouts,
+    kind: FlyoutKind,
+    anchor: Option<(i32, i32)>,
+    cmd_tx: mpsc::Sender<TrayCommand>,
+) {
+    let current = {
+        let mut state = flyouts.borrow_mut();
+        // 不是「再點一次收起來」：剛剛才失去焦點也要打開。
+        state.last_dismissed = None;
+        state.open.take()
+    };
+    if let Some(open) = current {
+        let keep = open.kind() == kind && open.is_alive(cx);
+        flyouts.borrow_mut().open = Some(open);
+        if keep {
+            return;
+        }
+    }
+    toggle(cx, flyouts, kind, anchor, cmd_tx);
 }
 
 /// 收起目前的面板（例如要開主視窗時）。
@@ -555,6 +623,7 @@ pub fn refresh(cx: &mut App, flyouts: &SharedFlyouts) {
         let handle = match open {
             OpenFlyout::Volume(h) => OpenFlyout::Volume(*h),
             OpenFlyout::Display(h) => OpenFlyout::Display(*h),
+            OpenFlyout::Traffic(h) => OpenFlyout::Traffic(*h),
         };
         drop(state);
         handle.refresh(cx);

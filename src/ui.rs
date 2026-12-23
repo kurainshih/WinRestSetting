@@ -1688,7 +1688,11 @@ impl WinRestApp {
             t,
             Some(fluent::icon(Glyph::Globe, t.text)),
             "工作列網速",
-            Some("在通知區域左邊每秒更新上傳 ↑ 與下載 ↓ 速度；匣選單也可以切換。".to_string()),
+            Some(
+                "在通知區域左邊每秒更新上傳 ↑ 與下載 ↓ 速度，旁邊是音量與螢幕按鈕；\
+                 點網速可以看各軟體的流量並限速。關掉時兩個按鈕回到系統匣。"
+                    .to_string(),
+            ),
             self.switch(t, cx, "net-speed-toggle".into(), Some(net_on), |this| {
                 this.toggle_net_speed()
             }),
@@ -1704,12 +1708,9 @@ impl WinRestApp {
                     .pr(px(fluent::CARD_PAD_X))
                     .pb(px(12.))
                     .child(fluent::small_icon(Glyph::Warning, t.warning))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(t.warning)
-                            .child(format!("{problem}，目前改顯示在太陽圖示的游標提示裡。")),
-                    ),
+                    .child(div().text_xs().text_color(t.warning).child(format!(
+                        "{problem}。音量與螢幕按鈕已移回系統匣，網速顯示在太陽圖示的游標提示裡。"
+                    ))),
             );
         }
         page = page.child(fluent::group_header(t, "一般")).child(
