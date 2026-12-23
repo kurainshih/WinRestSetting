@@ -1,4 +1,4 @@
-//! WinRestSetting v0.14.0
+//! WinRestSetting v0.15.0
 //!
 //! 純 Rust 的 Windows 設定工具：
 //! - 音量：逐程式音量與主音量，參考 EarTrumpet（Windows Core Audio API）
@@ -31,6 +31,7 @@
 //! v0.11：音量面板切換輸出／輸入裝置。
 //! v0.12：螢幕面板顯示螢幕名稱（EDID）、多螢幕顯示方式切換（Win+P 四種）、「更多顯示設定」。
 //! v0.14：設定視窗改成 Windows 11「設定」App 的版面（左側導覽、卡片清單，`fluent.rs`）。
+//! v0.15：喇叭、太陽按鈕接在工作列網速旁邊；網路面板看各軟體流量、限速、斷網（`netcontrol.rs`）。
 
 // 正式版是 GUI 程式，不要多一個黑色命令列視窗；debug 版保留主控台方便看 log。
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
