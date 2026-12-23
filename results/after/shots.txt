@@ -1,0 +1,49 @@
+traffic-1-list windows: 328176 644 140 376 576 | 655382 0 0 0 0
+traffic-2-program windows: 328176 644 337 376 379 | 655382 0 0 0 0
+traffic-3-back windows: 328176 644 140 376 576 | 655382 0 0 0 0
+traffic-4-gear windows: 393712 4 -9 1016 739 | 655382 0 0 0 0
+page-5-started windows: 393712 4 -9 1016 739 | 655382 0 0 0 0
+page-6-program windows: 393712 4 -9 1016 739 | 655382 0 0 0 0
+page-7-limit windows: 393712 4 -9 1016 739 | 655382 0 0 0 0
+
+>   "net_rules": {
+      "c:\\windowsazure\\guestagent_2.7.41491.1243_2026-12-13_210341\\windowsazureguestagent.exe": {
+        "path": "C:\\WindowsAzure\\GuestAgent_2.7.41491.1243_2026-12-13_210341\\WindowsAzureGuestAgent.exe",
+        "down": 1572864,
+        "up": null,
+        "blocked": false
+      }
+    }
+  }
+page-8-stopped windows: 393712 4 -9 1016 739 | 655382 0 0 0 0
+2588 D:\a\WinRestSetting\WinRestSetting\target\x86_64-pc-windows-msvc\debug\win-rest-setting.exe
+volume windows: 197108 644 475 376 241 | 393308 0 0 0 0
+volume-2-menu windows: 197108 644 443 376 273 | 393308 0 0 0 0
+display windows: 328196 644 551 376 165
+render viewport=Size { 360px × 224px } real=Size { 360px × 224px } wanted=224
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 371px } real=Size { 360px × 371px } wanted=371
+render viewport=Size { 360px × 371px } real=Size { 360px × 371px } wanted=371
+render viewport=Size { 360px × 371px } real=Size { 360px × 371px } wanted=371
+render viewport=Size { 360px × 371px } real=Size { 360px × 371px } wanted=371
+render viewport=Size { 360px × 371px } real=Size { 360px × 371px } wanted=371
+render viewport=Size { 360px × 371px } real=Size { 360px × 371px } wanted=371
+render viewport=Size { 360px × 371px } real=Size { 360px × 371px } wanted=371
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+render viewport=Size { 360px × 568px } real=Size { 360px × 568px } wanted=568
+
