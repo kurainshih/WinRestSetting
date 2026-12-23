@@ -1,13 +1,13 @@
 //! 網路面板：各軟體的流量，點進去可以設最大下載／上傳、斷網。
 //!
-//! 點工作列上的網速打開。資料與限制都在 `netcontrol.rs`，這裡只有畫面：
+//! 點工作列上的網速打開。清單與限制的邏輯在 `traffic.rs`（跟設定視窗的「網路」頁共用），
+//! 這裡只有畫面：
 //! - **清單頁**：總速度、每個軟體一列（速度、累計、有沒有限制），依目前速度排序。
 //! - **軟體頁**：允許連上網路的開關、最大下載與最大上傳兩條滑桿、移除限制。
 //!
 //! 看各軟體的速度與套用限制都需要系統管理員權限，所以要使用者按「開始」才啟動；
 //! 還沒開始時只列出目前有連線的軟體。
 
-use std::cmp::Reverse;
 use std::sync::mpsc;
 
 use gpui::{
@@ -21,9 +21,12 @@ use super::{
     SharedFlyouts, badge_color, divider, header, icon_button, initial, panel, persist, place,
     settings_button, setup_common, slider, wheel_direction,
 };
-use crate::netcontrol::{self, Phase, Program, Rule, Rules, State};
-use crate::netspeed::{Meter, Speed, format_rate};
+use crate::netcontrol::{self, Phase, Program, Rule};
+use crate::netspeed::format_rate;
 use crate::settings;
+use crate::traffic::{
+    Limit, ListHold, Notice, Traffic, limit_fraction, limit_from_fraction, limit_text, total_text,
+};
 use crate::tray::TrayCommand;
 
 const TOTAL_H: f32 = 44.0;
@@ -37,161 +40,19 @@ const SWITCH_H: f32 = 48.0;
 /// 速度滑桿的左右邊界（視窗座標）；右邊留半個把手的寬度。
 const LIMIT_LEFT: f32 = PAD + ICON_W + GAP;
 const LIMIT_RIGHT: f32 = PAD + 10.0;
-/// 還沒開始監看時，多久重讀一次連線清單（秒）。
-const CONNECTED_INTERVAL: u32 = 3;
-
-const KB: u64 = 1024;
-const MB: u64 = 1024 * 1024;
-/// 滑桿的刻度；最右邊再多一格是「不限」。
-const LIMITS: [u64; 25] = [
-    5 * KB,
-    10 * KB,
-    20 * KB,
-    30 * KB,
-    50 * KB,
-    75 * KB,
-    100 * KB,
-    150 * KB,
-    200 * KB,
-    300 * KB,
-    500 * KB,
-    750 * KB,
-    MB,
-    3 * MB / 2,
-    2 * MB,
-    3 * MB,
-    5 * MB,
-    15 * MB / 2,
-    10 * MB,
-    15 * MB,
-    20 * MB,
-    30 * MB,
-    50 * MB,
-    75 * MB,
-    100 * MB,
-];
-
-/// 限制值在滑桿上的第幾格（不在刻度上的取最接近的）。
-fn limit_index(limit: Option<u64>) -> usize {
-    match limit {
-        None => LIMITS.len(),
-        Some(limit) => (0..LIMITS.len())
-            .min_by_key(|&i| LIMITS[i].abs_diff(limit))
-            .unwrap_or(0),
-    }
-}
-
-fn limit_at(index: usize) -> Option<u64> {
-    LIMITS.get(index).copied()
-}
 
 fn limit_from_x(x: Pixels, window_width: Pixels) -> Option<u64> {
     let width = f32::from(window_width) - LIMIT_LEFT - LIMIT_RIGHT;
-    let fraction = ((f32::from(x) - LIMIT_LEFT) / width.max(1.0)).clamp(0.0, 1.0);
-    limit_at((fraction * LIMITS.len() as f32).round() as usize)
-}
-
-fn limit_text(limit: Option<u64>) -> String {
-    let Some(limit) = limit else {
-        return "不限".to_string();
-    };
-    let amount = |value: f64| {
-        if value.fract() < 0.05 {
-            format!("{value:.0}")
-        } else {
-            format!("{value:.1}")
-        }
-    };
-    let speed = if limit >= MB {
-        format!("{} MB/s", amount(limit as f64 / MB as f64))
-    } else {
-        format!("{} KB/s", amount(limit as f64 / KB as f64))
-    };
-    // 電信商講的速率是 Mbps，順便換算給使用者對照。
-    let mbps = limit as f64 * 8.0 / 1_000_000.0;
-    if mbps >= 1.0 {
-        format!("{speed}（約 {} Mbps）", mbps.round())
-    } else {
-        speed
-    }
-}
-
-/// 累計量，例如 `1.25 GB`。
-fn total_text(bytes: u64) -> String {
-    format_rate(bytes as f64).trim_end_matches("/s").to_string()
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Limit {
-    Down,
-    Up,
-}
-
-impl Limit {
-    fn of(self, rule: &Rule) -> Option<u64> {
-        match self {
-            Limit::Down => rule.down,
-            Limit::Up => rule.up,
-        }
-    }
-}
-
-/// 有限制但目前沒在用網路的軟體也要列出來，不然沒辦法解除。
-fn merge(programs: Vec<Program>, rules: &Rules) -> Vec<Program> {
-    let mut merged = programs;
-    for (key, rule) in rules {
-        if rule.is_active() && !merged.iter().any(|p| &p.key == key) {
-            merged.push(Program {
-                key: key.clone(),
-                path: if rule.path.is_empty() {
-                    key.clone()
-                } else {
-                    rule.path.clone()
-                },
-                ..Program::default()
-            });
-        }
-    }
-    merged
-}
-
-/// 快的在前；速度差不多的（同一個 2 的次方）看累計量，免得順序每秒跳動。
-fn sort_programs(programs: &mut [Program]) {
-    programs.sort_by_cached_key(|p| {
-        let rate = (p.down + p.up).max(0.0) as u64;
-        (
-            Reverse(rate.checked_ilog2().unwrap_or(0)),
-            Reverse(p.down_total + p.up_total),
-            Reverse(p.connections),
-            p.key.clone(),
-        )
-    });
-}
-
-/// 換上新的數字，但維持目前的順序（滑鼠在清單上時用，免得要點的那一列跑掉）。
-fn keep_order(old: &[Program], new: Vec<Program>) -> Vec<Program> {
-    let position = |key: &str| old.iter().position(|p| p.key == key);
-    let mut new = new;
-    new.sort_by_key(|p| position(&p.key).unwrap_or(usize::MAX));
-    new
+    limit_from_fraction((f32::from(x) - LIMIT_LEFT) / width.max(1.0))
 }
 
 pub struct TrafficFlyout {
-    state: State,
-    /// 目前清單（依狀態是有速度的，或只有連線數的）。
-    programs: Vec<Program>,
-    /// 還沒開始監看時讀到的連線清單；None 是還在讀。
-    connected: Option<Vec<Program>>,
-    reading: bool,
-    ticks: u32,
-    rules: Rules,
+    traffic: Traffic,
     /// 正在看哪個軟體（key）；None 是清單頁。
     selected: Option<String>,
     drag: Option<Limit>,
     /// 滑鼠在清單上：暫時不重新排序。
     hovering: bool,
-    meter: Meter,
-    total: Option<Speed>,
     palette: Palette,
     anchor: Option<(i32, i32)>,
     height: f32,
@@ -211,17 +72,10 @@ impl TrafficFlyout {
         let (focus, activation) =
             setup_common(window, cx, flyouts, FlyoutKind::Traffic, Self::refresh);
         let mut view = Self {
-            state: State::default(),
-            programs: Vec::new(),
-            connected: None,
-            reading: false,
-            ticks: 0,
-            rules: settings::load().net_rules,
+            traffic: Traffic::new(settings::load().net_rules),
             selected: None,
             drag: None,
             hovering: false,
-            meter: Meter::new(),
-            total: None,
             palette: Palette::current(),
             anchor,
             height: 0.0,
@@ -233,50 +87,31 @@ impl TrafficFlyout {
         view
     }
 
-    /// 每秒一次：讀最新的流量（都在記憶體裡）；還沒開始監看時在背景讀連線清單。
+    /// 每秒一次：讀最新的流量；還沒開始監看時在背景讀連線清單。
     pub(super) fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(speed) = self.meter.sample() {
-            self.total = Some(speed);
+        let hold = self.hold();
+        if self.traffic.refresh(&hold) {
+            let task = cx
+                .background_executor()
+                .spawn(async { netcontrol::connected_programs() });
+            cx.spawn_in(window, async move |this, cx| {
+                let programs = task.await;
+                let _ = this.update_in(cx, |view, window, cx| {
+                    let hold = view.hold();
+                    view.traffic.set_connected(programs, &hold);
+                    view.relayout(window, cx);
+                });
+            })
+            .detach();
         }
-        self.state = netcontrol::state();
-        if self.state.phase != Phase::On {
-            if self.ticks.is_multiple_of(CONNECTED_INTERVAL) && !self.reading {
-                self.reading = true;
-                let task = cx
-                    .background_executor()
-                    .spawn(async { netcontrol::connected_programs() });
-                cx.spawn_in(window, async move |this, cx| {
-                    let programs = task.await;
-                    let _ = this.update_in(cx, |view, window, cx| {
-                        view.reading = false;
-                        view.connected = Some(programs);
-                        view.update_list();
-                        view.relayout(window, cx);
-                    });
-                })
-                .detach();
-            }
-            self.ticks = self.ticks.wrapping_add(1);
-        } else {
-            self.ticks = 0;
-        }
-        self.update_list();
         self.relayout(window, cx);
     }
 
-    fn update_list(&mut self) {
-        let programs = if self.state.phase == Phase::On {
-            self.state.programs.clone()
-        } else {
-            self.connected.clone().unwrap_or_default()
-        };
-        let mut programs = merge(programs, &self.rules);
-        sort_programs(&mut programs);
-        self.programs = if self.hovering && self.selected.is_none() {
-            keep_order(&self.programs, programs)
-        } else {
-            programs
-        };
+    fn hold(&self) -> ListHold {
+        ListHold {
+            keep_order: self.hovering && self.selected.is_none(),
+            pinned: self.selected.iter().cloned().collect(),
+        }
     }
 
     fn relayout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -288,19 +123,11 @@ impl TrafficFlyout {
         cx.notify();
     }
 
-    fn active_rules(&self) -> usize {
-        self.rules.values().filter(|rule| rule.is_active()).count()
-    }
-
-    fn rule(&self, key: &str) -> Rule {
-        self.rules.get(key).cloned().unwrap_or_default()
-    }
-
     // ---------- 動作 ----------
 
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (cmd_tx, anchor) = (self.cmd_tx.clone(), self.anchor);
-        netcontrol::start(self.rules.clone(), move || {
+        netcontrol::start(self.traffic.rules.clone(), move || {
             // UAC 視窗會讓面板失去焦點收起來：有結果了再打開。
             if let Some(tx) = cmd_tx {
                 let _ = tx.send(TrayCommand::OpenFlyout {
@@ -312,42 +139,27 @@ impl TrafficFlyout {
         self.refresh(window, cx);
     }
 
-    /// 改這個軟體的限制並立刻套用；`save` 為 false 時（拖曳中）先不寫設定檔。
-    fn change(&mut self, save: bool, change: impl FnOnce(&mut Rule)) {
-        let Some(key) = self.selected.clone() else {
-            return;
-        };
-        let path = self
-            .programs
-            .iter()
-            .find(|p| p.key == key)
-            .map(|p| p.path.clone());
-        let mut rule = self.rule(&key);
-        change(&mut rule);
-        if let Some(path) = path {
-            rule.path = path;
-        }
-        if rule.is_active() {
-            self.rules.insert(key, rule);
-        } else {
-            self.rules.remove(&key);
-        }
-        netcontrol::set_rules(self.rules.clone());
-        if save {
+    /// 改正在看的軟體的限制並存起來。
+    fn change(&mut self, change: impl FnOnce(&mut Rule)) {
+        if let Some(key) = &self.selected {
+            self.traffic.change(key, change);
             self.save();
         }
     }
 
     fn save(&self) {
-        let rules = self.rules.clone();
+        let rules = self.traffic.rules.clone();
         persist(&self.cmd_tx, |s| s.net_rules = rules);
     }
 
+    /// 設定上限並立刻套用；`save` 為 false 時（拖曳中）先不寫設定檔。
     fn set_limit(&mut self, which: Limit, limit: Option<u64>, save: bool) {
-        self.change(save, |rule| match which {
-            Limit::Down => rule.down = limit,
-            Limit::Up => rule.up = limit,
-        });
+        if let Some(key) = &self.selected {
+            self.traffic.set_limit(key, which, limit);
+            if save {
+                self.save();
+            }
+        }
     }
 
     fn end_drag(&mut self) {
@@ -358,36 +170,28 @@ impl TrafficFlyout {
 
     // ---------- 版面高度 ----------
 
-    fn notice(&self) -> Option<Notice> {
-        let pending = self.active_rules();
-        match &self.state.phase {
-            Phase::On => None,
-            Phase::Starting(step) => Some(Notice {
-                text: step.to_string(),
-                lines: 1,
-                button: None,
-            }),
-            Phase::Failed(reason) => Some(Notice {
-                text: reason.clone(),
-                lines: 3,
-                button: Some("再試一次"),
-            }),
-            Phase::Off if pending > 0 => Some(Notice {
-                text: format!("{pending} 個軟體的限制還沒生效。按「開始」並允許系統管理員權限後套用。"),
-                lines: 2,
-                button: Some("開始"),
-            }),
-            Phase::Off => Some(Notice {
-                text: "看各軟體的速度、限速和斷網，需要系統管理員權限；第一次會下載 WinDivert 驅動（約 0.4 MB）。"
-                    .to_string(),
-                lines: 2,
-                button: Some("開始"),
-            }),
+    fn notice_lines(&self) -> usize {
+        match self.traffic.phase {
+            Phase::Starting(_) => 1,
+            Phase::Failed(_) => 3,
+            Phase::Off | Phase::On => 2,
         }
     }
 
+    fn notice_height(&self, notice: &Notice) -> f32 {
+        let button = if notice.button.is_some() {
+            BUTTON_H + 8.0
+        } else {
+            0.0
+        };
+        self.notice_lines() as f32 * LINE_H + button + 8.0
+    }
+
     fn desired_height(&self) -> f32 {
-        let notice = self.notice().map_or(0.0, |n| n.height());
+        let notice = self
+            .traffic
+            .notice()
+            .map_or(0.0, |n| self.notice_height(&n));
         let content = match self.selected.as_deref() {
             Some(key) => {
                 let blockable = if netcontrol::can_block(key) {
@@ -395,7 +199,7 @@ impl TrafficFlyout {
                 } else {
                     3.0 * LINE_H
                 };
-                let remove = if self.rule(key).is_active() {
+                let remove = if self.traffic.rule(key).is_active() {
                     DIVIDER_H + FOOTER_H
                 } else {
                     0.0
@@ -403,12 +207,12 @@ impl TrafficFlyout {
                 3.0 * LINE_H + DIVIDER_H + blockable + 2.0 * LIMIT_H + remove
             }
             None => {
-                let list = if self.programs.is_empty() {
+                let list = if self.traffic.programs.is_empty() {
                     EMPTY_H
                 } else {
-                    self.programs.len().min(VISIBLE_ROWS) as f32 * PROGRAM_H
+                    self.traffic.programs.len().min(VISIBLE_ROWS) as f32 * PROGRAM_H
                 };
-                let footer = if self.state.phase == Phase::On {
+                let footer = if self.traffic.is_running() {
                     DIVIDER_H + FOOTER_H
                 } else {
                     0.0
@@ -428,11 +232,11 @@ impl TrafficFlyout {
             .flex()
             .flex_col()
             .flex_none()
-            .h(px(notice.height()))
+            .h(px(self.notice_height(&notice)))
             .pb(px(8.))
             .child(
                 div()
-                    .h(px(notice.lines as f32 * LINE_H))
+                    .h(px(self.notice_lines() as f32 * LINE_H))
                     .overflow_hidden()
                     .text_xs()
                     .line_height(px(LINE_H))
@@ -489,45 +293,17 @@ impl TrafficFlyout {
             .flex_row()
             .flex_none()
             .h(px(TOTAL_H))
-            .child(speed("↓", "全部下載", self.total.map(|t| t.down)))
-            .child(speed("↑", "全部上傳", self.total.map(|t| t.up)))
+            .child(speed("↓", "全部下載", self.traffic.total.map(|t| t.down)))
+            .child(speed("↑", "全部上傳", self.traffic.total.map(|t| t.up)))
     }
 
     /// 清單裡的一列。
     fn render_program(&self, program: &Program, cx: &mut Context<Self>) -> Stateful<Div> {
         let palette = self.palette;
         let name = netcontrol::display_name(&program.path);
-        let rule = self.rule(&program.key);
-        let detail = if self.state.phase != Phase::On {
-            match program.connections {
-                0 => "目前沒有連線".to_string(),
-                n => format!("{n} 個連線"),
-            }
-        } else if rule.blocked {
-            "已斷網".to_string()
-        } else {
-            format!(
-                "↓ {}　↑ {}",
-                format_rate(program.down),
-                format_rate(program.up)
-            )
-        };
-        let mut limits = Vec::new();
-        let running = self.state.phase == Phase::On;
-        if rule.blocked {
-            // 生效中時第二行已經寫「已斷網」。
-            if !running {
-                limits.push("斷網".to_string());
-            }
-        } else {
-            for (arrow, limit) in [("↓", rule.down), ("↑", rule.up)] {
-                if limit.is_some() {
-                    let text = limit_text(limit);
-                    let short = text.split('（').next().unwrap_or(&text);
-                    limits.push(format!("{arrow} 限 {short}"));
-                }
-            }
-        }
+        let rule = self.traffic.rule(&program.key);
+        let running = self.traffic.is_running();
+        let limits = self.traffic.limits(&program.key);
         let side = if limits.is_empty() {
             let total = program.down_total + program.up_total;
             div()
@@ -569,7 +345,7 @@ impl TrafficFlyout {
                             .text_xs()
                             .text_color(palette.subtext)
                             .truncate()
-                            .child(detail),
+                            .child(self.traffic.detail(program)),
                     ),
             )
             .child(side.flex_none().text_xs());
@@ -605,8 +381,8 @@ impl TrafficFlyout {
             .min_h_0()
             .overflow_y_scroll()
             .on_hover(cx.listener(|this, hovering: &bool, _, _| this.hovering = *hovering));
-        if self.programs.is_empty() {
-            let text = if self.state.phase != Phase::On && self.connected.is_none() {
+        if self.traffic.programs.is_empty() {
+            let text = if self.traffic.is_loading() {
                 "正在讀取連線…"
             } else {
                 "目前沒有軟體在使用網路"
@@ -621,7 +397,7 @@ impl TrafficFlyout {
                     .child(text),
             );
         }
-        for program in &self.programs {
+        for program in &self.traffic.programs {
             list = list.child(self.render_program(program, cx));
         }
         let mut page = div()
@@ -631,7 +407,7 @@ impl TrafficFlyout {
             .min_h_0()
             .child(self.render_total())
             .child(list);
-        if self.state.phase == Phase::On {
+        if self.traffic.is_running() {
             page = page.child(divider(palette)).child(
                 footer(
                     "traffic-stop",
@@ -661,7 +437,7 @@ impl TrafficFlyout {
             Limit::Up => ("limit-up", "↑", "最大上傳"),
         };
         let limit = which.of(rule);
-        let fraction = limit_index(limit) as f32 / LIMITS.len() as f32;
+        let fraction = limit_fraction(limit);
         let control = slider(
             key.to_string(),
             fraction,
@@ -680,8 +456,7 @@ impl TrafficFlyout {
                 let direction = wheel_direction(&event.delta);
                 if enabled && direction != 0 {
                     let key = this.selected.clone().unwrap_or_default();
-                    let index = limit_index(which.of(&this.rule(&key))) as i32 + direction;
-                    let limit = limit_at(index.clamp(0, LIMITS.len() as i32) as usize);
+                    let limit = this.traffic.step_limit(&key, which, direction);
                     this.set_limit(which, limit, true);
                     this.relayout(window, cx);
                 }
@@ -735,11 +510,10 @@ impl TrafficFlyout {
 
     fn render_program_page(&self, key: &str, cx: &mut Context<Self>) -> Div {
         let palette = self.palette;
-        let rule = self.rule(key);
+        let rule = self.traffic.rule(key);
         let program = self
-            .programs
-            .iter()
-            .find(|p| p.key == key)
+            .traffic
+            .program(key)
             .cloned()
             .unwrap_or_else(|| Program {
                 key: key.to_string(),
@@ -755,7 +529,7 @@ impl TrafficFlyout {
                 .truncate()
                 .child(text)
         };
-        let (speed, total) = if self.state.phase == Phase::On {
+        let (speed, total) = if self.traffic.is_running() {
             (
                 format!(
                     "目前　↓ {}　↑ {}",
@@ -812,7 +586,7 @@ impl TrafficFlyout {
                     .child(
                         toggle("traffic-allow", allowed, palette).on_click(cx.listener(
                             |this, _, window, cx| {
-                                this.change(true, |rule| rule.blocked = !rule.blocked);
+                                this.change(|rule| rule.blocked = !rule.blocked);
                                 this.relayout(window, cx);
                             },
                         )),
@@ -838,7 +612,7 @@ impl TrafficFlyout {
             page = page.child(divider(palette)).child(
                 footer("traffic-reset", Icon::Undo, "移除這個軟體的限制", palette).on_click(
                     cx.listener(|this, _, window, cx| {
-                        this.change(true, |rule| *rule = Rule::default());
+                        this.change(|rule| *rule = Rule::default());
                         this.relayout(window, cx);
                     }),
                 ),
@@ -851,27 +625,11 @@ impl TrafficFlyout {
         self.end_drag();
         let was_open = self.selected.take().is_some();
         if was_open {
-            self.update_list();
+            let hold = self.hold();
+            self.traffic.update_list(&hold);
             self.relayout(window, cx);
         }
         was_open
-    }
-}
-
-struct Notice {
-    text: String,
-    lines: usize,
-    button: Option<&'static str>,
-}
-
-impl Notice {
-    fn height(&self) -> f32 {
-        let button = if self.button.is_some() {
-            BUTTON_H + 8.0
-        } else {
-            0.0
-        };
-        self.lines as f32 * LINE_H + button + 8.0
     }
 }
 
@@ -966,15 +724,17 @@ impl Drop for TrafficFlyout {
 impl Render for TrafficFlyout {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = self.palette;
-        let settings = settings_button("traffic-settings", palette, self.cmd_tx.clone(), cx);
+        let settings = settings_button(
+            "traffic-settings",
+            palette,
+            self.cmd_tx.clone(),
+            TrayCommand::ShowNetwork,
+            cx,
+        );
         let head = match self.selected.as_deref() {
             None => header("網路", settings, palette),
             Some(key) => {
-                let path = self
-                    .programs
-                    .iter()
-                    .find(|p| p.key == key)
-                    .map_or(key, |p| p.path.as_str());
+                let path = self.traffic.program(key).map_or(key, |p| p.path.as_str());
                 let back = icon_button(
                     "traffic-back".to_string(),
                     Icon::Back.render(palette.text).text_sm(),
@@ -1009,7 +769,7 @@ impl Render for TrafficFlyout {
                 if let Some(which) = this.drag {
                     let limit = limit_from_x(event.position.x, window.bounds().size.width);
                     let key = this.selected.clone().unwrap_or_default();
-                    if which.of(&this.rule(&key)) != limit {
+                    if which.of(&this.traffic.rule(&key)) != limit {
                         this.set_limit(which, limit, false);
                         cx.notify();
                     }
@@ -1030,7 +790,7 @@ impl Render for TrafficFlyout {
                 }),
             )
             .child(head);
-        if let Some(notice) = self.notice() {
+        if let Some(notice) = self.traffic.notice() {
             root = root.child(self.render_notice(notice, cx));
         }
         match self.selected.clone() {
@@ -1044,82 +804,17 @@ impl Render for TrafficFlyout {
 mod tests {
     use super::*;
 
-    fn program(key: &str, down: f64, total: u64) -> Program {
-        Program {
-            key: key.into(),
-            path: key.into(),
-            down,
-            down_total: total,
-            ..Program::default()
-        }
-    }
-
-    fn keys(list: &[Program]) -> Vec<&str> {
-        list.iter().map(|p| p.key.as_str()).collect()
-    }
-
     #[test]
-    fn slider_covers_every_step_and_unlimited() {
+    fn slider_position_matches_the_drawn_track() {
         let width = px(360.);
-        assert_eq!(limit_from_x(px(0.), width), Some(LIMITS[0]));
         assert_eq!(limit_from_x(px(360.), width), None);
-        for index in 0..=LIMITS.len() {
-            let limit = limit_at(index);
-            assert_eq!(limit_index(limit), index);
-            let fraction = index as f32 / LIMITS.len() as f32;
+        assert_eq!(limit_from_x(px(0.), width), limit_from_fraction(0.0));
+        for step in 0..=20 {
+            let fraction = step as f32 / 20.0;
             let x = LIMIT_LEFT + fraction * (360.0 - LIMIT_LEFT - LIMIT_RIGHT);
-            assert_eq!(limit_from_x(px(x), width), limit);
+            // 避開剛好在兩格中間、浮點誤差會進到隔壁格的位置。
+            let limit = limit_from_x(px(x + 0.01), width);
+            assert_eq!(limit, limit_from_fraction(fraction + 1e-4));
         }
-        assert!(LIMITS.is_sorted());
-        // 不在刻度上的值取最接近的。
-        assert_eq!(limit_at(limit_index(Some(110 * KB))), Some(100 * KB));
-    }
-
-    #[test]
-    fn limits_read_naturally() {
-        assert_eq!(limit_text(None), "不限");
-        assert_eq!(limit_text(Some(50 * KB)), "50 KB/s");
-        assert_eq!(limit_text(Some(MB)), "1 MB/s（約 8 Mbps）");
-        assert_eq!(limit_text(Some(3 * MB / 2)), "1.5 MB/s（約 13 Mbps）");
-        assert_eq!(total_text(5 * MB), "5.00 MB");
-    }
-
-    #[test]
-    fn limited_programs_stay_listed_after_they_close() {
-        let rules = Rules::from([
-            (
-                "a.exe".to_string(),
-                Rule {
-                    path: "A.exe".into(),
-                    blocked: true,
-                    ..Rule::default()
-                },
-            ),
-            ("b.exe".to_string(), Rule::default()),
-        ]);
-        let merged = merge(vec![program("c.exe", 1.0, 1)], &rules);
-        assert_eq!(keys(&merged), ["c.exe", "a.exe"]);
-        assert_eq!(merged[1].path, "A.exe");
-        assert_eq!(merge(merged.clone(), &rules).len(), 2);
-    }
-
-    #[test]
-    fn fastest_first_without_jumping_around() {
-        let mut list = vec![
-            program("small", 10.0, 0),
-            program("b", 1100.0, 5),
-            program("a", 1500.0, 1),
-            program("big", 9_000_000.0, 0),
-        ];
-        sort_programs(&mut list);
-        // a 比 b 快一點點，但累計少：同一級就看累計。
-        assert_eq!(keys(&list), ["big", "b", "a", "small"]);
-        let new = vec![
-            program("new", 99_999_999.0, 0),
-            program("small", 99_999.0, 0),
-            program("b", 0.0, 0),
-            program("big", 0.0, 0),
-        ];
-        assert_eq!(keys(&keep_order(&list, new)), ["big", "b", "small", "new"]);
     }
 }

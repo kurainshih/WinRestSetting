@@ -59,6 +59,7 @@ mod taskbar_layout;
 mod taskbar_speed;
 mod theme;
 mod tools;
+mod traffic;
 mod tray;
 mod ui;
 mod usbpower;
@@ -141,13 +142,18 @@ fn run_optimize_cli(args: &[String]) -> i32 {
 }
 
 /// 主視窗：設定、最佳化、裝置電量、工具等（音量／亮度日常調整走匣圖示的面板）。
-/// 已存在就顯示並移到前景，不存在就重新開啟。
+/// 已存在就顯示並移到前景，不存在就重新開啟。`page` 有指定時切到那一頁。
 fn show_main_window(
     cx: &mut App,
     main: &MainWindow,
+    page: Option<ui::Tab>,
     tray_tx: mpsc::Sender<TrayRequest>,
     cmd_tx: mpsc::Sender<TrayCommand>,
 ) {
+    let open = main.borrow().window.as_ref().map(|(_, app)| app.clone());
+    if let (Some(page), Some(app)) = (page, open) {
+        app.update(cx, |app, cx| app.select_tab(page, cx));
+    }
     if tray::main_window_exists() {
         tray::show_main_window();
         return;
@@ -176,7 +182,10 @@ fn show_main_window(
         move |window, cx| {
             let window_id = window.window_handle().window_id();
             cx.new(|cx| {
-                let app = ui::WinRestApp::new(Some(tray_tx), Some(cmd_tx));
+                let mut app = ui::WinRestApp::new(Some(tray_tx), Some(cmd_tx));
+                if let Some(page) = page {
+                    app.select_tab(page, cx);
+                }
                 main_for_build.borrow_mut().window = Some((window_id, cx.entity()));
                 app
             })
@@ -310,7 +319,7 @@ fn main() {
                 ui::apply_saved_settings(cmd_tx.clone());
             } else {
                 // 其他平台沒有系統匣（開發預覽）：直接開主視窗。
-                show_main_window(cx, &main, req_tx.clone(), cmd_tx.clone());
+                show_main_window(cx, &main, None, req_tx.clone(), cmd_tx.clone());
                 cx.activate(true);
                 // 開發預覽：`WINREST_FLYOUT=traffic`（或 volume／display）順便打開面板。
                 let kind = match std::env::var("WINREST_FLYOUT").as_deref() {
@@ -358,11 +367,13 @@ fn main() {
                             let cmd_tx = cmd_tx.clone();
                             cx.update(|cx| flyout::show(cx, &flyouts, kind, anchor, cmd_tx));
                         }
-                        TrayCommand::ShowWindow => {
+                        TrayCommand::ShowWindow | TrayCommand::ShowNetwork => {
+                            let page =
+                                matches!(cmd, TrayCommand::ShowNetwork).then_some(ui::Tab::Network);
                             let (req_tx, cmd_tx) = (req_tx.clone(), cmd_tx.clone());
                             cx.update(|cx| {
                                 flyout::close(cx, &flyouts);
-                                show_main_window(cx, &main, req_tx, cmd_tx);
+                                show_main_window(cx, &main, page, req_tx, cmd_tx);
                             });
                         }
                         TrayCommand::Refresh => {

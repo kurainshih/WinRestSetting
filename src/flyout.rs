@@ -690,11 +690,15 @@ fn max_panel_height(cx: &App) -> f32 {
 }
 
 /// 把面板放到匣圖示所在螢幕、貼著工作列的角落，並設定高度。
-fn place(window: &mut Window, cx: &App, anchor: Option<(i32, i32)>, height: f32) {
+fn place(window: &mut Window, cx: &mut App, anchor: Option<(i32, i32)>, height: f32) {
     let height = height.min(max_panel_height(cx));
     #[cfg(windows)]
     {
         if native::place(window, anchor, PANEL_WIDTH, height) {
+            // 這裡一定在 GPUI 的 update 裡面，`SetWindowPos` 當場送出的 WM_SIZE 會因為
+            // 視窗正在被使用而通知不到 GPUI：視窗變高了，內容卻照舊的大小排版，
+            // 下半部整片空白。所以放好之後要自己通知一次。
+            window.bounds_changed(cx);
             return;
         }
     }
@@ -741,10 +745,12 @@ fn setup_common<V: 'static>(
     (focus, activation)
 }
 
+/// 面板右上角的齒輪：收起面板，打開設定視窗（`page` 決定停在哪一頁）。
 fn settings_button<V: 'static>(
     id: &str,
     palette: Palette,
     cmd_tx: Option<mpsc::Sender<TrayCommand>>,
+    page: TrayCommand,
     cx: &mut Context<V>,
 ) -> Stateful<Div> {
     icon_button(
@@ -754,7 +760,7 @@ fn settings_button<V: 'static>(
     )
     .on_click(cx.listener(move |_, _, window, _| {
         if let Some(tx) = &cmd_tx {
-            let _ = tx.send(TrayCommand::ShowWindow);
+            let _ = tx.send(page.clone());
         }
         window.remove_window();
     }))
@@ -1278,7 +1284,13 @@ impl Render for VolumeFlyout {
             )
             .child(header(
                 "音量",
-                settings_button("volume-settings", palette, self.cmd_tx.clone(), cx),
+                settings_button(
+                    "volume-settings",
+                    palette,
+                    self.cmd_tx.clone(),
+                    TrayCommand::ShowWindow,
+                    cx,
+                ),
                 palette,
             ));
 
@@ -1814,7 +1826,13 @@ impl Render for DisplayFlyout {
             )
             .child(header(
                 "螢幕",
-                settings_button("display-settings", palette, self.cmd_tx.clone(), cx),
+                settings_button(
+                    "display-settings",
+                    palette,
+                    self.cmd_tx.clone(),
+                    TrayCommand::ShowWindow,
+                    cx,
+                ),
                 palette,
             ));
         if let Some(projection) = self.projection.filter(|p| p.is_multi()) {

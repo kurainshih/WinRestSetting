@@ -1,6 +1,6 @@
 //! GPUI 主視窗（v0.14 起改成 Windows 11「設定」App 的版面）。
 //!
-//! - 左側導覽清單：音量、螢幕亮度、設定、最佳化、裝置電量、工具（圖示＋文字，
+//! - 左側導覽清單：音量、螢幕亮度、網路、設定、最佳化、裝置電量、工具（圖示＋文字，
 //!   選取項目有淡底色與強調色指示條），最下面是「隱藏到系統匣」。
 //! - 右側：頁面標題（最佳化的子頁面用麵包屑「最佳化 › 桌面」）、右上角「重新整理」，
 //!   下面是群組標題＋圓角卡片列；可展開的卡片（程式／螢幕細部設定、亮度排程、
@@ -12,6 +12,8 @@
 //! mouse move 事件持續更新（就算指標移出軌道也繼續跟隨），放開時才把設定寫入磁碟。
 //! 以前是用「視窗寬度減固定邊距」推算軌道位置，版面一改就對不準；改成量實際 bounds
 //! 之後，滑桿放在卡片右邊、頁面捲動都不受影響。
+
+mod network;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -27,7 +29,6 @@ use crate::normalize;
 use crate::optimize::{self, ItemState};
 use crate::settings::{self, ScheduleEntry, Settings};
 use crate::startup;
-use crate::taskbar_speed;
 use crate::tools;
 use crate::tray::{TrayCommand, TrayRequest};
 use gpui::{
@@ -36,9 +37,10 @@ use gpui::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tab {
+pub enum Tab {
     Volume,
     Display,
+    Network,
     Settings,
     Optimize,
     Battery,
@@ -46,9 +48,10 @@ enum Tab {
 }
 
 /// 左側導覽清單：分頁、圖示、名稱。
-const NAV_ITEMS: [(Tab, Glyph, &str); 6] = [
+const NAV_ITEMS: [(Tab, Glyph, &str); 7] = [
     (Tab::Volume, Glyph::Volume, "音量"),
     (Tab::Display, Glyph::Brightness, "螢幕亮度"),
+    (Tab::Network, Glyph::Globe, "網路"),
     (Tab::Settings, Glyph::Settings, "設定"),
     (Tab::Optimize, Glyph::Speed, "最佳化"),
     (Tab::Battery, Glyph::Battery, "裝置電量"),
@@ -209,6 +212,8 @@ pub struct WinRestApp {
     status: String,
     settings: Settings,
     drag: Option<DragTarget>,
+    /// 「網路」頁的狀態。
+    network: network::NetworkPage,
     tray_tx: Option<mpsc::Sender<TrayRequest>>,
     startup_enabled: bool,
     /// 已看過的 process 名稱：新出現的工作階段會自動套用該程式的預設設定。
@@ -326,7 +331,9 @@ impl WinRestApp {
         tray_tx: Option<mpsc::Sender<TrayRequest>>,
         cmd_tx: Option<mpsc::Sender<TrayCommand>>,
     ) -> Self {
+        let settings = settings::load();
         let mut app = Self {
+            network: network::NetworkPage::new(settings.net_rules.clone()),
             tab: Tab::Volume,
             opt_page: None,
             expanded: HashSet::new(),
@@ -335,7 +342,7 @@ impl WinRestApp {
             sessions: Vec::new(),
             monitors: Vec::new(),
             status: String::new(),
-            settings: settings::load(),
+            settings,
             drag: None,
             tray_tx,
             startup_enabled: startup::is_enabled(),
@@ -435,6 +442,9 @@ impl WinRestApp {
         }
         if self.tab == Tab::Battery {
             self.refresh_battery();
+        }
+        if self.tab == Tab::Network {
+            self.network.reload();
         }
         if self.tab == Tab::Tools {
             self.feature_states = None;
@@ -772,8 +782,9 @@ impl WinRestApp {
     /// 重讀設定檔（面板或匣執行緒改了 `settings.json` 之後）。只換設定、不重讀系統狀態：
     /// 面板拖曳／滾輪時會一直寫設定，每次都重讀 DDC/CI 會卡；面板收起時另外送 `Refresh`。
     pub fn reload_settings(&mut self) {
-        if self.drag.is_none() {
+        if self.drag.is_none() && !self.network.is_dragging() {
             self.settings = settings::load();
+            self.network.set_rules(self.settings.net_rules.clone());
         }
     }
 
@@ -955,21 +966,6 @@ impl WinRestApp {
     }
 
     // ---------- 設定分頁的操作 ----------
-
-    fn toggle_net_speed(&mut self) {
-        let enabled = !self.settings.net_speed_taskbar;
-        self.settings.net_speed_taskbar = enabled;
-        self.persist();
-        taskbar_speed::set_enabled(enabled);
-        if let Some(tx) = &self.tray_tx {
-            let _ = tx.send(TrayRequest::SyncNetSpeedCheckbox(enabled));
-        }
-        self.status = if enabled {
-            "已開啟工作列網速。".to_string()
-        } else {
-            "已關閉工作列網速。".to_string()
-        };
-    }
 
     fn toggle_normalize_enabled(&mut self) {
         self.settings.normalize_enabled = !self.settings.normalize_enabled;
@@ -1174,7 +1170,7 @@ impl WinRestApp {
     }
 
     /// 切換分頁（左側導覽清單）。
-    fn select_tab(&mut self, tab: Tab) {
+    pub fn select_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
         self.opt_page = None;
         match tab {
@@ -1183,6 +1179,12 @@ impl WinRestApp {
             Tab::Tools => self.refresh_tools(),
             _ => {}
         }
+        if tab == Tab::Network {
+            self.start_network(cx);
+        } else {
+            self.network.stop();
+        }
+        cx.notify();
     }
 
     /// 開關：點一下呼叫 `f`。
@@ -1461,8 +1463,7 @@ impl WinRestApp {
                 fluent::nav_item(t, glyph, label, self.tab == tab)
                     .id(format!("nav-{label}"))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.select_tab(tab);
-                        cx.notify();
+                        this.select_tab(tab, cx);
                     })),
             );
         }
@@ -1683,53 +1684,21 @@ impl WinRestApp {
         let mut page = div().flex().flex_col();
 
         // ---------- 一般 ----------
-        let net_on = self.settings.net_speed_taskbar;
-        let mut net_card = fluent::card_shell(t).child(fluent::row_inner(
-            t,
-            Some(fluent::icon(Glyph::Globe, t.text)),
-            "工作列網速",
-            Some(
-                "在通知區域左邊每秒更新上傳 ↑ 與下載 ↓ 速度，旁邊是音量與螢幕按鈕；\
-                 點網速可以看各軟體的流量並限速。關掉時兩個按鈕回到系統匣。"
-                    .to_string(),
-            ),
-            self.switch(t, cx, "net-speed-toggle".into(), Some(net_on), |this| {
-                this.toggle_net_speed()
-            }),
-        ));
-        if net_on && let Some(problem) = taskbar_speed::status().problem {
-            net_card = net_card.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.))
-                    .pl(px(fluent::CARD_INDENT))
-                    .pr(px(fluent::CARD_PAD_X))
-                    .pb(px(12.))
-                    .child(fluent::small_icon(Glyph::Warning, t.warning))
-                    .child(div().text_xs().text_color(t.warning).child(format!(
-                        "{problem}。音量與螢幕按鈕已移回系統匣，網速顯示在太陽圖示的游標提示裡。"
-                    ))),
-            );
-        }
-        page = page.child(fluent::group_header(t, "一般")).child(
-            fluent::group()
-                .child(fluent::card_row(
+        page = page
+            .child(fluent::group_header(t, "一般"))
+            .child(fluent::group().child(fluent::card_row(
+                t,
+                Some(Glyph::Power),
+                "開機時自動啟動",
+                Some("登入 Windows 後自動常駐在系統匣。".to_string()),
+                self.switch(
                     t,
-                    Some(Glyph::Power),
-                    "開機時自動啟動",
-                    Some("登入 Windows 後自動常駐在系統匣。".to_string()),
-                    self.switch(
-                        t,
-                        cx,
-                        "startup-toggle".into(),
-                        Some(self.startup_enabled),
-                        |this| this.toggle_startup(),
-                    ),
-                ))
-                .child(net_card),
-        );
+                    cx,
+                    "startup-toggle".into(),
+                    Some(self.startup_enabled),
+                    |this| this.toggle_startup(),
+                ),
+            )));
 
         // ---------- 音量正規化 ----------
         let target_pct = (self.settings.normalize_target * 100.0).round() as u32;
@@ -2763,6 +2732,7 @@ impl Render for WinRestApp {
         let content = match self.tab {
             Tab::Volume => self.render_volume_page(t, cx),
             Tab::Display => self.render_display_page(t, cx),
+            Tab::Network => self.render_network_page(t, cx),
             Tab::Settings => self.render_settings_page(t, cx),
             Tab::Optimize => self.render_optimize_page(t, cx),
             Tab::Battery => self.render_battery_page(t, cx),
@@ -2823,11 +2793,15 @@ impl Render for WinRestApp {
                     this.apply_drag_value(target, fraction);
                     cx.notify();
                 }
+                if this.drag_limit(event.position.x) {
+                    cx.notify();
+                }
             }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _event: &MouseUpEvent, _window, cx| {
                     this.end_drag();
+                    this.end_limit_drag();
                     cx.notify();
                 }),
             )
@@ -2835,6 +2809,7 @@ impl Render for WinRestApp {
                 MouseButton::Left,
                 cx.listener(|this, _event: &MouseUpEvent, _window, cx| {
                     this.end_drag();
+                    this.end_limit_drag();
                     cx.notify();
                 }),
             )
