@@ -1,10 +1,13 @@
 //! 系統匣常駐與全域快捷鍵（Windows）。
 //!
-//! v0.10 起跟 EarTrumpet 一樣常駐在工作列右下角的通知區域，有兩個圖示：
+//! v0.10 起跟 EarTrumpet 一樣常駐在工作列右下角，有兩個圖示。v0.15 起它們平常接在
+//! 工作列網速旁邊（`taskbar_speed.rs`），點擊一樣由這裡處理；網速關掉或工作列放不下時，
+//! 才換回通知區域裡的系統匣圖示（`IconPlacement`），兩邊功能相同：
 //! - 喇叭：左鍵點一下開／關音量面板（`flyout::VolumeFlyout`），中鍵切換靜音；
 //!   圖示跟著音量變化（0～3 道聲波、靜音時畫 ×），游標停上去顯示目前音量。
 //! - 太陽：左鍵點一下開／關亮度面板（`flyout::DisplayFlyout`）。
 //! - 右鍵：各自的選單（Windows 音效／顯示設定、靜音、亮度、設定視窗、開機啟動、離開）。
+//! - 網速文字：左鍵點一下開／關各軟體流量面板（`flyout::TrafficFlyout`）。
 //!
 //! 圖示跟著系統淺色／深色模式畫成黑色或白色字形（`icons.rs`、`theme.rs`）。
 //!
@@ -52,7 +55,9 @@ use crate::settings;
 #[cfg(windows)]
 use crate::startup;
 #[cfg(windows)]
-use crate::taskbar_speed;
+use crate::taskbar_layout::Button;
+#[cfg(windows)]
+use crate::taskbar_speed::{self, MouseKey};
 #[cfg(windows)]
 use crate::theme;
 
@@ -64,6 +69,11 @@ pub enum TrayCommand {
     /// 左鍵點了匣圖示：開／關對應的彈出面板。`anchor` 是點擊位置（實體像素），
     /// 面板會出現在那台螢幕上。
     ToggleFlyout {
+        kind: FlyoutKind,
+        anchor: Option<(i32, i32)>,
+    },
+    /// 打開面板；已經開著就維持開著（不像 `ToggleFlyout` 會收起來）。
+    OpenFlyout {
         kind: FlyoutKind,
         anchor: Option<(i32, i32)>,
     },
@@ -288,6 +298,51 @@ fn wait_for_messages(timeout: Duration) {
     }
 }
 
+/// 工作列網速多久沒出現就換回系統匣圖示。Explorer 重新啟動時會消失一兩秒，
+/// 太急著換，圖示會閃一下。
+#[cfg(any(windows, test))]
+const PLACEMENT_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// 喇叭與太陽該顯示在哪裡：平常在工作列網速旁邊，那裡沒有時才用系統匣圖示。
+#[cfg(any(windows, test))]
+struct IconPlacement {
+    /// 系統匣圖示目前有沒有顯示。
+    in_tray: bool,
+    missing_since: Option<std::time::Instant>,
+}
+
+#[cfg(any(windows, test))]
+impl IconPlacement {
+    fn new() -> Self {
+        Self {
+            in_tray: true,
+            missing_since: None,
+        }
+    }
+
+    /// 依工作列網速的狀態決定系統匣圖示要不要顯示；需要改變時回傳新的值。
+    fn update(
+        &mut self,
+        status: &crate::taskbar_speed::Status,
+        now: std::time::Instant,
+    ) -> Option<bool> {
+        let wanted = if status.embedded {
+            self.missing_since = None;
+            false
+        } else if !status.enabled || status.problem.is_some() {
+            // 使用者關掉了，或工作列放不下：馬上換回來，不能兩邊都沒有。
+            true
+        } else {
+            let since = *self.missing_since.get_or_insert(now);
+            self.in_tray || now.saturating_duration_since(since) >= PLACEMENT_GRACE
+        };
+        (wanted != self.in_tray).then(|| {
+            self.in_tray = wanted;
+            wanted
+        })
+    }
+}
+
 /// 目前主音量對應的喇叭字形與提示文字。
 #[cfg(windows)]
 fn volume_state() -> (Glyph, String) {
@@ -383,26 +438,30 @@ fn apply_hotkey(action: HotkeyAction, cmd_tx: &mpsc::Sender<TrayCommand>) {
 fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayRequest>) {
     use global_hotkey::hotkey::{Code, HotKey, Modifiers};
     use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-    use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+    use tray_icon::menu::{
+        CheckMenuItem, ContextMenu, Menu, MenuEvent, MenuItem, PredefinedMenuItem,
+    };
     use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
     // 這條執行緒會呼叫音量（Core Audio）與 WMI 亮度；COM 是每條執行緒各自初始化的。
     crate::com::ensure();
 
     // ---------- 右鍵選單 ----------
-    // 兩個圖示各一份選單；「開機啟動」兩邊都有，切換時兩個勾選一起同步。
+    // 喇叭、太陽、網速各一份選單；「開機啟動」前兩個都有，切換時兩個勾選一起同步。
     let volume_menu = Menu::new();
     let display_menu = Menu::new();
+    let speed_menu = Menu::new();
     let startup_enabled = startup::is_enabled();
     let startup_items = [
         CheckMenuItem::with_id("startup-v", "開機啟動", true, startup_enabled, None),
         CheckMenuItem::with_id("startup-d", "開機啟動", true, startup_enabled, None),
     ];
-    // 「工作列網速」兩邊都有，切換時兩個勾選一起同步。
+    // 「工作列網速」三份都有，切換時一起同步。
     let net_speed_enabled = settings::load().net_speed_taskbar;
     let net_speed_items = [
         CheckMenuItem::with_id("netspeed-v", "工作列網速", true, net_speed_enabled, None),
         CheckMenuItem::with_id("netspeed-d", "工作列網速", true, net_speed_enabled, None),
+        CheckMenuItem::with_id("netspeed-n", "工作列網速", true, net_speed_enabled, None),
     ];
     let _ = volume_menu.append_items(&[
         &MenuItem::with_id("sound-mixer", "音量混音器（Windows）", true, None),
@@ -410,6 +469,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         &PredefinedMenuItem::separator(),
         &MenuItem::with_id("mute", "靜音切換", true, None),
         &PredefinedMenuItem::separator(),
+        &MenuItem::with_id("traffic-v", "各軟體的網路流量…", true, None),
         &MenuItem::with_id("show-v", "設定…", true, None),
         &net_speed_items[0],
         &startup_items[0],
@@ -422,6 +482,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         &MenuItem::with_id("bri-up", "亮度 ＋5%", true, None),
         &MenuItem::with_id("bri-down", "亮度 －5%", true, None),
         &PredefinedMenuItem::separator(),
+        &MenuItem::with_id("traffic-d", "各軟體的網路流量…", true, None),
         &MenuItem::with_id("show-d", "設定…", true, None),
         &net_speed_items[1],
         &startup_items[1],
@@ -429,13 +490,23 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         &MenuItem::with_id("quit-d", "離開", true, None),
     ]);
 
+    let _ = speed_menu.append_items(&[
+        &MenuItem::with_id("traffic-n", "各軟體的網路流量…", true, None),
+        &PredefinedMenuItem::separator(),
+        &MenuItem::with_id("show-n", "設定…", true, None),
+        &net_speed_items[2],
+        &PredefinedMenuItem::separator(),
+        &MenuItem::with_id("quit-n", "離開", true, None),
+    ]);
+
     // ---------- 兩個匣圖示 ----------
+    // 選單內容是共用的（`Menu` 的 clone 指向同一份），工作列上的按鈕也用它。
     // 左鍵不開選單（tray-icon 預設左右鍵都開選單），左鍵留給彈出面板。
     let mut light_taskbar = theme::system_uses_light_theme();
     let (mut volume_glyph, mut volume_tooltip) = volume_state();
     let mut volume_builder = TrayIconBuilder::new()
         .with_id(VOLUME_ICON_ID)
-        .with_menu(Box::new(volume_menu))
+        .with_menu(Box::new(volume_menu.clone()))
         .with_menu_on_left_click(false)
         .with_tooltip(&volume_tooltip);
     if let Some(icon) = make_icon(volume_glyph, light_taskbar) {
@@ -454,7 +525,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
     };
     let mut display_builder = TrayIconBuilder::new()
         .with_id(DISPLAY_ICON_ID)
-        .with_menu(Box::new(display_menu))
+        .with_menu(Box::new(display_menu.clone()))
         .with_menu_on_left_click(false)
         .with_tooltip(DISPLAY_TOOLTIP);
     if let Some(icon) = make_icon(Glyph::Sun, light_taskbar) {
@@ -470,12 +541,18 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         }
     };
 
-    // 第一次執行：程式只住在系統匣、不開視窗，跳一次提示告訴使用者在哪裡。
+    // 工作列網速旁邊的按鈕：點擊送到這條執行緒，功能跟匣圖示一樣。
+    let taskbar_clicks = taskbar_speed::listen();
+    taskbar_speed::set_volume(volume_glyph, &volume_tooltip);
+    let (mut taskbar_glyph, mut taskbar_tooltip) = (volume_glyph, volume_tooltip.clone());
+    let mut placement = IconPlacement::new();
+
+    // 第一次執行：程式只住在工作列、不開視窗，跳一次提示告訴使用者在哪裡。
     {
         if !settings::load().tray_hint_shown {
             notify::show_balloon(
-                "WinRestSetting 在系統匣執行中",
-                "點喇叭圖示調整各程式音量、點太陽圖示調整螢幕亮度；右鍵選單可開啟設定。",
+                "WinRestSetting 在工作列執行中",
+                "工作列右下角：點網速看各軟體流量，點旁邊的喇叭調整音量、太陽調整亮度；右鍵選單可開啟設定。",
             );
             if settings::update(|s| s.tray_hint_shown = true).is_ok() {
                 let _ = cmd_tx.send(TrayCommand::SettingsChanged);
@@ -611,9 +688,48 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
                 }
             }
         }
+        while let Ok(click) = taskbar_clicks.try_recv() {
+            let kind = match click.button {
+                Button::Speed => FlyoutKind::Traffic,
+                Button::Volume => FlyoutKind::Volume,
+                Button::Display => FlyoutKind::Display,
+            };
+            match click.key {
+                MouseKey::Left => {
+                    let _ = cmd_tx.send(TrayCommand::ToggleFlyout {
+                        kind,
+                        anchor: Some(click.position),
+                    });
+                }
+                MouseKey::Middle if kind == FlyoutKind::Volume => {
+                    apply_hotkey(HotkeyAction::Mute, &cmd_tx);
+                }
+                MouseKey::Middle => {}
+                MouseKey::Right => {
+                    let menu = match click.button {
+                        Button::Speed => &speed_menu,
+                        Button::Volume => &volume_menu,
+                        Button::Display => &display_menu,
+                    };
+                    // 選單要掛在這條執行緒的視窗上：借用匣圖示的隱藏視窗。
+                    // 選了之後跟匣圖示的選單一樣從 `MenuEvent` 送出來。
+                    let owner = volume_tray.window_handle() as isize;
+                    // SAFETY: `volume_tray` 活到迴圈結束，視窗一直有效。
+                    unsafe {
+                        let _ = menu.show_context_menu_for_hwnd(owner, None);
+                    }
+                }
+            }
+        }
         while let Ok(event) = MenuEvent::receiver().try_recv() {
             match event.id.0.as_str() {
-                "show-v" | "show-d" => {
+                "traffic-v" | "traffic-d" | "traffic-n" => {
+                    let _ = cmd_tx.send(TrayCommand::OpenFlyout {
+                        kind: FlyoutKind::Traffic,
+                        anchor: None,
+                    });
+                }
+                "show-v" | "show-d" | "show-n" => {
                     let _ = cmd_tx.send(TrayCommand::ShowWindow);
                 }
                 "sound-mixer" => open_uri("ms-settings:apps-volume"),
@@ -637,7 +753,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
                         }
                     }
                 }
-                "netspeed-v" | "netspeed-d" => {
+                "netspeed-v" | "netspeed-d" | "netspeed-n" => {
                     let enabled = !settings::load().net_speed_taskbar;
                     match settings::update(|s| s.net_speed_taskbar = enabled) {
                         Ok(()) => {
@@ -651,7 +767,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
                         }
                     }
                 }
-                "quit-v" | "quit-d" => {
+                "quit-v" | "quit-d" | "quit-n" => {
                     // 先跳出迴圈把兩個匣圖示拿掉，再通知主執行緒結束；以前先通知，
                     // 主執行緒馬上 quit，這條執行緒還在睡、圖示來不及移除，
                     // 系統匣會留下兩個死掉的圖示，要滑鼠移過去才會消失。
@@ -698,6 +814,10 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
                 false
             };
             let (glyph, tooltip) = volume_state();
+            if tooltip != taskbar_tooltip || !glyph.same_look(&taskbar_glyph) {
+                taskbar_speed::set_volume(glyph, &tooltip);
+                (taskbar_glyph, taskbar_tooltip) = (glyph, tooltip.clone());
+            }
             // 只有真的換成功才記下來：Explorer 重新啟動中時 set_icon 會失敗，
             // 記下來的話之後就不會再換，圖示會一直停在舊的樣子。
             if (theme_changed || !glyph.same_look(&volume_glyph))
@@ -713,8 +833,15 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
             if theme_changed && let Some(tray) = &display_tray {
                 let _ = tray.set_icon(make_icon(Glyph::Sun, light_taskbar));
             }
-            // 工作列網速放不下（空間不足等）時：網速改寫在太陽圖示的游標提示裡，並提醒一次。
+            // 圖示在工作列網速旁邊時，通知區域裡的就藏起來；那邊沒有時再換回來。
             let net = taskbar_speed::status();
+            if let Some(visible) = placement.update(&net, now) {
+                let _ = volume_tray.set_visible(visible);
+                if let Some(tray) = &display_tray {
+                    let _ = tray.set_visible(visible);
+                }
+            }
+            // 工作列網速放不下（空間不足等）時：網速改寫在太陽圖示的游標提示裡，並提醒一次。
             let tooltip = match &net.text {
                 Some((up, down)) if net.enabled && !net.embedded => {
                     format!("{DISPLAY_TOOLTIP}\n網速 ↑ {up}　↓ {down}")
@@ -734,7 +861,9 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
                 net_speed_problem_shown = true;
                 notify::show_balloon(
                     "工作列網速",
-                    &format!("{problem}。網速改顯示在太陽圖示的游標提示裡。"),
+                    &format!(
+                        "{problem}。喇叭與太陽圖示移回通知區域（可能收在「^」裡），網速顯示在太陽圖示的游標提示裡。"
+                    ),
                 );
                 let _ = cmd_tx.send(TrayCommand::Status(format!("工作列網速：{problem}")));
             }
@@ -806,5 +935,65 @@ fn battery_tick(notified: &mut HashSet<String>) {
         } else if u32::from(percent) > threshold + 5 {
             notified.remove(&device.key);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::taskbar_speed::Status;
+    use std::time::{Duration, Instant};
+
+    fn status(enabled: bool, embedded: bool, problem: Option<&str>) -> Status {
+        Status {
+            enabled,
+            embedded,
+            text: None,
+            problem: problem.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn icons_live_in_exactly_one_place() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut icons = IconPlacement::new();
+        // 還沒掛上工作列：匣圖示先留著。
+        assert_eq!(icons.update(&status(true, false, None), at(0)), None);
+        // 掛上了：匣圖示藏起來，之後不再重複動作。
+        assert_eq!(
+            icons.update(&status(true, true, None), at(500)),
+            Some(false)
+        );
+        assert_eq!(icons.update(&status(true, true, None), at(1000)), None);
+        // 使用者關掉網速：馬上換回來。
+        assert_eq!(
+            icons.update(&status(false, false, None), at(1500)),
+            Some(true)
+        );
+        assert_eq!(
+            icons.update(&status(true, true, None), at(2000)),
+            Some(false)
+        );
+        // 放不下：馬上換回來。
+        let full = status(true, false, Some("空間不足"));
+        assert_eq!(icons.update(&full, at(2500)), Some(true));
+    }
+
+    #[test]
+    fn short_explorer_restart_does_not_flicker() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut icons = IconPlacement::new();
+        icons.update(&status(true, true, None), at(0));
+        assert_eq!(icons.update(&status(true, false, None), at(500)), None);
+        assert_eq!(icons.update(&status(true, true, None), at(2000)), None);
+        // 這次一直沒回來：3 秒後換回系統匣。
+        assert_eq!(icons.update(&status(true, false, None), at(3000)), None);
+        assert_eq!(icons.update(&status(true, false, None), at(5900)), None);
+        assert_eq!(
+            icons.update(&status(true, false, None), at(6000)),
+            Some(true)
+        );
     }
 }

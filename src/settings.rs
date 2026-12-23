@@ -13,6 +13,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use crate::netcontrol::Rules;
+
 /// 同一個行程裡好幾條執行緒都會寫設定（面板、匣選單、主視窗）。寫入與「讀→改→寫」
 /// 都要排隊，否則兩邊同時寫會互相蓋掉，或同時寫同一個暫存檔。
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
@@ -95,6 +97,10 @@ pub struct Settings {
     /// 工作列右下角即時顯示網速（預設開啟）。
     #[serde(default = "default_true")]
     pub net_speed_taskbar: bool,
+    /// 各軟體的網路限制（小寫執行檔路徑 → 最大下載／上傳、斷網）；
+    /// 要在網路面板按「開始」之後才有效，見 `netcontrol.rs`。
+    #[serde(default)]
+    pub net_rules: Rules,
 }
 
 fn default_true() -> bool {
@@ -131,6 +137,7 @@ impl Default for Settings {
             battery_hidden: Vec::new(),
             tray_hint_shown: false,
             net_speed_taskbar: true,
+            net_rules: Rules::new(),
         }
     }
 }

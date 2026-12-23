@@ -1,4 +1,5 @@
-//! 工作列網速：在工作列右下角（通知區域左邊）即時顯示上傳／下載速度，每秒更新。
+//! 工作列網速：在工作列右下角（通知區域左邊）即時顯示上傳／下載速度，每秒更新，
+//! 旁邊接著喇叭（音量）與太陽（螢幕）兩個按鈕。
 //!
 //! 做法參考 Tramoing（MIT，<https://github.com/kkltgood/tramoing>）與
 //! LiteMonitor（MIT，<https://github.com/Diorser/LiteMonitor>）：兩者都把一個小視窗
@@ -8,7 +9,10 @@
 //! - **畫法**：子視窗是 `WS_EX_LAYERED`，用 GDI 把白字（灰階反鋸齒）畫進 32 位元 DIB，
 //!   再把字形覆蓋率換成逐像素 alpha，交給 `UpdateLayeredWindow`。背景完全透明，
 //!   透出工作列本身的顏色（Win11 的工作列是 DirectComposition 畫的，一般 GDI 子視窗
-//!   會被蓋掉，layered 子視窗才看得到）。透明的地方點下去會穿到工作列。
+//!   會被蓋掉，layered 子視窗才看得到）。排版、按鈕判斷與上色在 `taskbar_layout.rs`。
+//! - **滑鼠**：三個區域（網速、喇叭、太陽）都可以點，滑鼠移上去會反白並顯示提示。
+//!   這裡只把「點了哪個、哪一鍵、在哪裡」交給匣執行緒（`listen`），要做什麼由它決定，
+//!   所以跟原本的匣圖示功能一樣。
 //! - **Win10**：工作列按鈕區（`ReBarWindow32`）會一路延伸到通知區域，所以把它的右邊
 //!   往左縮，讓出網速的位置；停用或結束時改回原本大小。Explorer 自己重新排版時
 //!   （例如通知區域多了一個圖示）以它的新尺寸為準再縮一次。
@@ -21,11 +25,65 @@
 //! 執行緒卡住，工作列的滑鼠鍵盤也可能跟著卡。所以它跑在自己專用的執行緒上，
 //! 那條執行緒只做「讀網路計數器＋畫字」，不碰音量、WMI、HID 這些可能很慢的事。
 //!
-//! 放不進工作列時（空間不足、找不到通知區域），`status()` 會回報，匣執行緒改把網速
-//! 顯示在太陽圖示的游標提示裡。
+//! 放不進工作列時（空間不足、找不到通知區域），`status()` 會回報，匣執行緒改用原本的
+//! 兩個系統匣圖示，網速顯示在太陽圖示的游標提示裡。
 
 #[cfg(windows)]
-use std::sync::Mutex;
+use std::sync::{Mutex, mpsc};
+
+#[cfg(windows)]
+use crate::icons::Glyph;
+#[cfg(windows)]
+use crate::taskbar_layout::Button;
+
+/// 滑鼠哪一鍵。
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseKey {
+    Left,
+    Middle,
+    Right,
+}
+
+/// 在工作列那一塊上點了一下。
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Click {
+    pub button: Button,
+    pub key: MouseKey,
+    /// 螢幕座標（實體像素），用來決定面板出現在哪台螢幕。
+    pub position: (i32, i32),
+}
+
+/// 接收點擊的執行緒（匣執行緒）。
+#[cfg(windows)]
+static LISTENER: Mutex<Option<(mpsc::Sender<Click>, u32)>> = Mutex::new(None);
+
+/// 最近一次的喇叭樣子與提示文字。
+#[cfg(windows)]
+static VOLUME: Mutex<Option<(Glyph, String)>> = Mutex::new(None);
+
+/// 由要處理點擊的執行緒呼叫（要有 Win32 訊息迴圈，有點擊時會被叫醒）。
+#[cfg(windows)]
+pub fn listen() -> mpsc::Receiver<Click> {
+    let (sender, receiver) = mpsc::channel();
+    let thread = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
+    if let Ok(mut listener) = LISTENER.lock() {
+        *listener = Some((sender, thread));
+    }
+    receiver
+}
+
+/// 換喇叭的樣子與提示文字（音量由匣執行緒讀，這條執行緒不碰 Core Audio）。
+///
+/// 匣執行緒可能比網速執行緒早啟動：先記下來，網速執行緒開始時會自己來拿。
+#[cfg(windows)]
+pub fn set_volume(glyph: Glyph, tooltip: &str) {
+    if let Ok(mut volume) = VOLUME.lock() {
+        *volume = Some((glyph, tooltip.to_string()));
+    }
+    windows_impl::send(windows_impl::Request::SetVolume(glyph, tooltip.to_string()));
+}
 
 /// 給匣執行緒看的目前狀態。
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -84,9 +142,12 @@ pub fn shutdown() {
 
 #[cfg(windows)]
 mod windows_impl {
-    use super::{STATUS, Status};
+    use super::{Click, LISTENER, MouseKey, STATUS, Status, VOLUME};
+    use crate::icons::Glyph;
     use crate::netspeed::{self, Meter};
+    use crate::taskbar_layout::{Button, Layout};
     use crate::theme;
+    use std::cell::RefCell;
     use std::sync::Mutex;
     use std::sync::mpsc;
     use std::thread::JoinHandle;
@@ -100,29 +161,58 @@ mod windows_impl {
         BLENDFUNCTION, CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateDIBSection, CreateFontW,
         DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_LEFT, DT_NOPREFIX, DT_RIGHT,
         DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, FF_DONTCARE, FW_NORMAL,
-        GetDC, GetTextExtentPoint32W, HFONT, HGDIOBJ, MapWindowPoints, OUT_DEFAULT_PRECIS,
-        ReleaseDC, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+        GdiFlush, GetDC, GetTextExtentPoint32W, HFONT, HGDIOBJ, MapWindowPoints,
+        OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::GetCurrentThreadId;
-    use windows::Win32::UI::HiDpi::GetDpiForWindow;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW,
-        FindWindowW, GetClassNameW, GetClientRect, GetWindowRect, HWND_TOP, IDC_ARROW, IsWindow,
-        IsWindowVisible, LoadCursorW, MA_NOACTIVATE, MSG, MWMO_INPUTAVAILABLE,
-        MsgWaitForMultipleObjectsEx, PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostThreadMessageW,
-        QS_ALLINPUT, RegisterClassW, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowPos,
-        TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_MOUSEACTIVATE, WM_QUIT,
-        WNDCLASSW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    use windows::Win32::UI::Controls::{
+        ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, TOOLTIPS_CLASSW, TTF_SUBCLASS,
+        TTM_ADDTOOLW, TTM_NEWTOOLRECTW, TTM_SETMAXTIPWIDTH, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP,
+        TTS_NOPREFIX, TTTOOLINFOW, WM_MOUSELEAVE,
     };
-    use windows::core::{PCWSTR, w};
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+        FindWindowExW, FindWindowW, GetClassNameW, GetClientRect, GetWindowRect, HWND_TOP,
+        IDC_ARROW, IsWindow, IsWindowVisible, LoadCursorW, MA_NOACTIVATE, MSG, MWMO_INPUTAVAILABLE,
+        MsgWaitForMultipleObjectsEx, PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostThreadMessageW,
+        QS_ALLINPUT, RegisterClassW, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
+        SetWindowPos, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_LBUTTONDOWN,
+        WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_QUIT,
+        WM_RBUTTONDOWN, WM_RBUTTONUP, WNDCLASSW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_POPUP,
+    };
+    use windows::core::{PCWSTR, PWSTR, w};
 
     const TICK: Duration = Duration::from_secs(1);
     const THEME_CHECK: Duration = Duration::from_secs(2);
 
     pub enum Request {
         SetEnabled(bool),
+        /// 喇叭的樣子與提示文字。
+        SetVolume(Glyph, String),
         Shutdown,
+    }
+
+    /// 滑鼠狀態。視窗程序（`window_proc`）只能靠 thread-local 跟主迴圈溝通；
+    /// 兩者在同一條執行緒，不會同時用到。
+    #[derive(Default)]
+    struct Pointer {
+        layout: Layout,
+        hover: Option<Button>,
+        pressed: Option<(Button, MouseKey)>,
+        /// 已經要求系統在滑鼠離開時通知。
+        tracking: bool,
+        /// 反白變了，要重畫。
+        dirty: bool,
+    }
+
+    thread_local! {
+        static POINTER: RefCell<Pointer> = RefCell::default();
     }
 
     struct Control {
@@ -226,6 +316,18 @@ mod windows_impl {
         let mut light = theme::system_uses_light_theme();
         let mut next_tick = Instant::now();
         let mut next_theme = Instant::now() + THEME_CHECK;
+        let (mut volume, mut volume_tip) = VOLUME
+            .lock()
+            .ok()
+            .and_then(|volume| volume.clone())
+            .unwrap_or_else(|| {
+                let glyph = Glyph::Speaker {
+                    level: 1.0,
+                    muted: false,
+                };
+                (glyph, "音量".to_string())
+            });
+        let mut shown = (String::new(), String::new());
         publish(Status {
             enabled,
             ..Status::default()
@@ -251,6 +353,14 @@ mod windows_impl {
                             ..Status::default()
                         });
                     }
+                    Ok(Request::SetVolume(glyph, tip)) => {
+                        if !glyph.same_look(&volume) {
+                            POINTER.with_borrow_mut(|p| p.dirty = true);
+                        }
+                        volume = glyph;
+                        volume_tip = tip;
+                        widget.tips.set_volume(&volume_tip);
+                    }
                     Ok(Request::Shutdown) | Err(mpsc::TryRecvError::Disconnected) => break 'outer,
                     Err(mpsc::TryRecvError::Empty) => break,
                 }
@@ -268,6 +378,10 @@ mod windows_impl {
                         });
                     }
                     Ok(Request::SetEnabled(false)) => {}
+                    Ok(Request::SetVolume(glyph, tip)) => {
+                        volume = glyph;
+                        volume_tip = tip;
+                    }
                     Ok(Request::Shutdown) | Err(_) => break,
                 }
                 continue;
@@ -283,7 +397,17 @@ mod windows_impl {
                 let speed = meter.sample().unwrap_or_default();
                 let up = netspeed::format_rate(speed.up);
                 let down = netspeed::format_rate(speed.down);
-                let result = widget.show(&up, &down, light);
+                shown = (up.clone(), down.clone());
+                let look = Look {
+                    up: &up,
+                    down: &down,
+                    volume,
+                    light,
+                };
+                POINTER.with_borrow_mut(|p| p.dirty = false);
+                let result = widget.show(&look);
+                // 視窗可能剛（重新）建立：提示文字要補上。
+                widget.tips.set_volume(&volume_tip);
                 publish(Status {
                     enabled,
                     embedded: result.is_ok(),
@@ -292,6 +416,15 @@ mod windows_impl {
                         Err(Problem::Lasting(message)) => Some(message.to_string()),
                         _ => None,
                     },
+                });
+            }
+            // 滑鼠移進移出、靜音切換：不等下一秒，馬上重畫。
+            if POINTER.with_borrow_mut(|p| std::mem::take(&mut p.dirty)) {
+                widget.repaint(&Look {
+                    up: &shown.0,
+                    down: &shown.1,
+                    volume,
+                    light,
                 });
             }
             let wait = next_tick
@@ -325,11 +458,22 @@ mod windows_impl {
         applied: RECT,
     }
 
+    /// 要畫的內容。
+    struct Look<'a> {
+        up: &'a str,
+        down: &'a str,
+        volume: Glyph,
+        light: bool,
+    }
+
     struct Widget {
         hwnd: Option<HWND>,
         shell: Option<HWND>,
         reservation: Option<Reservation>,
         font: Option<(i32, HFONT)>,
+        /// 上次成功畫出來的排版；收起來時是 None。
+        painted: Option<(Layout, Metrics)>,
+        tips: Tips,
     }
 
     const CLASS: PCWSTR = w!("WinRestSetting.TaskbarSpeed");
@@ -355,11 +499,13 @@ mod windows_impl {
                 shell: None,
                 reservation: None,
                 font: None,
+                painted: None,
+                tips: Tips::default(),
             }
         }
 
         /// 顯示（必要時建立／重新掛上視窗）並畫上最新的速度。
-        fn show(&mut self, up: &str, down: &str, light: bool) -> Result<(), Problem> {
+        fn show(&mut self, look: &Look) -> Result<(), Problem> {
             let shell = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }
                 .ok()
                 .filter(|h| !h.is_invalid());
@@ -372,10 +518,12 @@ mod windows_impl {
                 .is_some_and(|h| unsafe { IsWindow(Some(h)) }.as_bool());
             if self.shell != Some(shell) || !alive {
                 self.detach();
-                self.hwnd = Some(create_window(shell).ok_or(Problem::Lasting("無法掛上工作列"))?);
+                let hwnd = create_window(shell).ok_or(Problem::Lasting("無法掛上工作列"))?;
+                self.hwnd = Some(hwnd);
                 self.shell = Some(shell);
+                self.tips = Tips::create(hwnd);
             }
-            let result = self.layout_and_paint(shell, up, down, light);
+            let result = self.layout_and_paint(shell, look);
             if result.is_err() {
                 // 放不下：先把視窗收起來、工作列按鈕區改回原狀，下一秒再試。
                 self.hide_window();
@@ -384,13 +532,16 @@ mod windows_impl {
             result
         }
 
-        fn layout_and_paint(
-            &mut self,
-            shell: HWND,
-            up: &str,
-            down: &str,
-            light: bool,
-        ) -> Result<(), Problem> {
+        /// 內容沒動、只是反白或喇叭樣子變了：用同樣的排版再畫一次。
+        fn repaint(&mut self, look: &Look) {
+            if let (Some(hwnd), Some((_, font)), Some((layout, metrics))) =
+                (self.hwnd, self.font, &self.painted)
+            {
+                let _ = paint(hwnd, font, metrics, layout, look);
+            }
+        }
+
+        fn layout_and_paint(&mut self, shell: HWND, look: &Look) -> Result<(), Problem> {
             let hwnd = self.hwnd.ok_or(Problem::Transient)?;
             let dpi = unsafe { GetDpiForWindow(shell) }.max(96) as i32;
             let mut band = RECT::default();
@@ -407,28 +558,30 @@ mod windows_impl {
             let font_px = (12 * dpi / 96).min(row_room * 3 / 4).max(8);
             let font = self.font(font_px);
             let metrics = measure(font, dpi).ok_or(Problem::Transient)?;
-            let content_w = metrics.width;
-            let content_h = metrics.line * 2;
+            let layout = if vertical {
+                Layout::vertical(band.right, metrics.line * 2 + 2 * gap, dpi)
+            } else {
+                Layout::horizontal(metrics.width, band.bottom, dpi)
+            };
 
             let tray = child_rect(shell, w!("TrayNotifyWnd"))
                 .ok_or(Problem::Lasting("找不到工作列的通知區域"))?;
             let mut target = if vertical {
-                let height = content_h + 2 * gap;
                 RECT {
                     left: 0,
-                    top: tray.top - height - gap,
+                    top: tray.top - layout.height - gap,
                     right: band.right,
                     bottom: tray.top - gap,
                 }
             } else {
                 RECT {
-                    left: tray.left - content_w - gap,
+                    left: tray.left - layout.width - gap,
                     top: 0,
                     right: tray.left - gap,
                     bottom: band.bottom,
                 }
             };
-            if vertical && band.right < content_w {
+            if vertical && band.right < metrics.width {
                 return Err(Problem::Lasting("工作列太窄，放不下網速"));
             }
             self.avoid_obstacles(shell, &mut target, vertical, gap);
@@ -457,8 +610,6 @@ mod windows_impl {
                 self.reserve(shell, &target, vertical, gap, dpi)?;
             }
 
-            let width = target.right - target.left;
-            let height = target.bottom - target.top;
             unsafe {
                 // HWND_TOP 只是排在工作列其他子視窗的最上面，不是「最上層」視窗。
                 SetWindowPos(
@@ -466,13 +617,17 @@ mod windows_impl {
                     Some(HWND_TOP),
                     target.left,
                     target.top,
-                    width,
-                    height,
+                    layout.width,
+                    layout.height,
                     SWP_NOACTIVATE | SWP_SHOWWINDOW,
                 )
             }
             .map_err(|_| Problem::Transient)?;
-            paint(hwnd, font, &metrics, width, height, up, down, light).ok_or(Problem::Transient)
+            POINTER.with_borrow_mut(|p| p.layout = layout);
+            self.tips.place(&layout);
+            paint(hwnd, font, &metrics, &layout, look).ok_or(Problem::Transient)?;
+            self.painted = Some((layout, metrics));
+            Ok(())
         }
 
         /// 閃開其他掛在工作列上的第三方視窗（例如其他監控小工具）：往左（直立時往上）推。
@@ -586,7 +741,8 @@ mod windows_impl {
             }
         }
 
-        fn hide_window(&self) {
+        fn hide_window(&mut self) {
+            self.painted = None;
             if let Some(hwnd) = self.hwnd {
                 unsafe {
                     let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOZORDER);
@@ -597,6 +753,9 @@ mod windows_impl {
         /// 停用／結束：移除視窗、改回工作列按鈕區。
         fn detach(&mut self) {
             self.restore();
+            self.painted = None;
+            self.tips.destroy();
+            POINTER.with_borrow_mut(|p| *p = Pointer::default());
             if let Some(hwnd) = self.hwnd.take() {
                 unsafe {
                     if IsWindow(Some(hwnd)).as_bool() {
@@ -696,11 +855,209 @@ mod windows_impl {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
-        if msg == WM_MOUSEACTIVATE {
-            // 點到字也不要搶走焦點。
-            return LRESULT(MA_NOACTIVATE as isize);
+        let key = match msg {
+            // 點了也不要搶走焦點。
+            WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+            WM_MOUSEMOVE => {
+                let (x, y) = point_from(lparam);
+                POINTER.with_borrow_mut(|p| {
+                    p.hover_at(Some((x, y)));
+                    if !p.tracking {
+                        let mut track = TRACKMOUSEEVENT {
+                            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                            dwFlags: TME_LEAVE,
+                            hwndTrack: hwnd,
+                            dwHoverTime: 0,
+                        };
+                        p.tracking = unsafe { TrackMouseEvent(&mut track) }.is_ok();
+                    }
+                });
+                return LRESULT(0);
+            }
+            WM_MOUSELEAVE => {
+                POINTER.with_borrow_mut(|p| {
+                    p.tracking = false;
+                    p.pressed = None;
+                    p.hover_at(None);
+                });
+                return LRESULT(0);
+            }
+            WM_LBUTTONDOWN | WM_LBUTTONUP => MouseKey::Left,
+            WM_MBUTTONDOWN | WM_MBUTTONUP => MouseKey::Middle,
+            WM_RBUTTONDOWN | WM_RBUTTONUP => MouseKey::Right,
+            _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        };
+        let (x, y) = point_from(lparam);
+        let down = matches!(msg, WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN);
+        let clicked = POINTER.with_borrow_mut(|p| {
+            let at = p.layout.hit(x, y).map(|button| (button, key));
+            if down {
+                p.pressed = at;
+                return None;
+            }
+            // 在同一個按鈕上按下又放開才算點一下（跟一般按鈕一樣，拖開就取消）。
+            let pressed = p.pressed.take();
+            at.filter(|_| at == pressed)
+        });
+        if let Some((button, key)) = clicked {
+            let mut point = [POINT { x, y }];
+            unsafe {
+                MapWindowPoints(Some(hwnd), None, &mut point);
+            }
+            notify_listener(Click {
+                button,
+                key,
+                position: (point[0].x, point[0].y),
+            });
         }
-        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        // 右鍵不能交給 DefWindowProc：它會往上冒成工作列自己的右鍵選單。
+        LRESULT(0)
+    }
+
+    fn point_from(lparam: LPARAM) -> (i32, i32) {
+        (
+            i32::from(lparam.0 as u16 as i16),
+            i32::from((lparam.0 >> 16) as u16 as i16),
+        )
+    }
+
+    fn notify_listener(click: Click) {
+        if let Ok(listener) = LISTENER.lock()
+            && let Some((sender, thread)) = listener.as_ref()
+            && sender.send(click).is_ok()
+        {
+            wake(*thread);
+        }
+    }
+
+    impl Pointer {
+        fn hover_at(&mut self, position: Option<(i32, i32)>) {
+            let hover = position.and_then(|(x, y)| self.layout.hit(x, y));
+            if hover != self.hover {
+                self.hover = hover;
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// 三個按鈕的游標提示（系統內建的 tooltip 控制項，自己盯著視窗的滑鼠訊息）。
+    #[derive(Default)]
+    struct Tips {
+        tooltip: Option<HWND>,
+        owner: HWND,
+        placed: Option<Layout>,
+        volume: String,
+    }
+
+    impl Tips {
+        fn create(owner: HWND) -> Self {
+            let tooltip = unsafe {
+                let classes = INITCOMMONCONTROLSEX {
+                    dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
+                    dwICC: ICC_BAR_CLASSES,
+                };
+                let _ = InitCommonControlsEx(&classes);
+                let instance = GetModuleHandleW(None).map(HINSTANCE::from).ok();
+                CreateWindowExW(
+                    WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                    TOOLTIPS_CLASSW,
+                    PCWSTR::null(),
+                    WS_POPUP
+                        | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(
+                            TTS_ALWAYSTIP | TTS_NOPREFIX,
+                        ),
+                    CW_USEDEFAULT,
+                    CW_USEDEFAULT,
+                    CW_USEDEFAULT,
+                    CW_USEDEFAULT,
+                    None,
+                    None,
+                    instance,
+                    None,
+                )
+                .ok()
+                .filter(|h| !h.is_invalid())
+            };
+            let tips = Self {
+                tooltip,
+                owner,
+                placed: None,
+                volume: String::new(),
+            };
+            for (button, text) in [
+                (Button::Speed, "各軟體的網路流量"),
+                (Button::Volume, "音量"),
+                (Button::Display, "螢幕亮度"),
+            ] {
+                tips.message(TTM_ADDTOOLW, button, RECT::default(), text);
+            }
+            if let Some(tooltip) = tooltip {
+                unsafe {
+                    SendMessageW(tooltip, TTM_SETMAXTIPWIDTH, None, Some(LPARAM(600)));
+                }
+            }
+            tips
+        }
+
+        fn message(&self, message: u32, button: Button, rect: RECT, text: &str) {
+            let Some(tooltip) = self.tooltip else {
+                return;
+            };
+            let mut text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+            let info = TTTOOLINFOW {
+                // 不含最後的 lpReserved：舊版 comctl32（沒有 v6 資訊清單時）只認得這個大小。
+                cbSize: std::mem::offset_of!(TTTOOLINFOW, lpReserved) as u32,
+                uFlags: TTF_SUBCLASS,
+                hwnd: self.owner,
+                uId: button as usize,
+                rect,
+                lpszText: PWSTR(text.as_mut_ptr()),
+                ..Default::default()
+            };
+            unsafe {
+                SendMessageW(
+                    tooltip,
+                    message,
+                    None,
+                    Some(LPARAM(&info as *const _ as isize)),
+                );
+            }
+        }
+
+        /// 排版變了：更新三個提示的範圍。
+        fn place(&mut self, layout: &Layout) {
+            if self.placed == Some(*layout) {
+                return;
+            }
+            self.placed = Some(*layout);
+            for button in Button::ALL {
+                let area = layout.area(button);
+                let rect = RECT {
+                    left: area.left,
+                    top: area.top,
+                    right: area.right,
+                    bottom: area.bottom,
+                };
+                self.message(TTM_NEWTOOLRECTW, button, rect, "");
+            }
+        }
+
+        fn set_volume(&mut self, text: &str) {
+            if self.tooltip.is_some() && self.volume != text {
+                self.volume = text.to_string();
+                self.message(TTM_UPDATETIPTEXTW, Button::Volume, RECT::default(), text);
+            }
+        }
+
+        fn destroy(&mut self) {
+            if let Some(tooltip) = self.tooltip.take() {
+                unsafe {
+                    let _ = DestroyWindow(tooltip);
+                }
+            }
+            self.placed = None;
+            self.volume.clear();
+        }
     }
 
     /// 版面量測：內容寬度（以最寬的可能字串為準，數字變動時寬度不跳）與行高。
@@ -733,18 +1090,16 @@ mod windows_impl {
         }
     }
 
-    /// 把兩行字畫進 layered 視窗：上傳在上、下載在下；箭頭靠左，數字靠右對齊。
-    #[allow(clippy::too_many_arguments)]
+    /// 畫進 layered 視窗：兩行網速（上傳在上、下載在下；箭頭靠左，數字靠右對齊），
+    /// 再由 `Layout::compose` 加上兩個圖示、反白與透明度。
     fn paint(
         hwnd: HWND,
         font: HFONT,
         metrics: &Metrics,
-        width: i32,
-        height: i32,
-        up: &str,
-        down: &str,
-        light: bool,
+        layout: &Layout,
+        look: &Look,
     ) -> Option<()> {
+        let (width, height) = (layout.width, layout.height);
         if width <= 0 || height <= 0 {
             return None;
         }
@@ -779,12 +1134,13 @@ mod windows_impl {
             SetTextColor(dc, COLORREF(0x00FF_FFFF));
 
             // 兩行字排在中間；直立工作列時整塊靠中間、左右各留邊。
+            let speed = layout.area(Button::Speed);
             let block = metrics.line * 2;
-            let top = (height - block) / 2;
-            let content_w = metrics.width.min(width);
-            let left = (width - content_w) / 2 + metrics.padding;
+            let top = speed.top + (speed.height() - block) / 2;
+            let content_w = metrics.width.min(speed.width());
+            let left = speed.left + (speed.width() - content_w) / 2 + metrics.padding;
             let right = left + content_w - 2 * metrics.padding;
-            let rows = [("↑", up), ("↓", down)];
+            let rows = [("↑", look.up), ("↓", look.down)];
             for (index, (arrow, value)) in rows.iter().enumerate() {
                 let row_top = top + metrics.line * index as i32;
                 let mut rect = RECT {
@@ -809,26 +1165,10 @@ mod windows_impl {
                 );
             }
 
-            // 白字的亮度就是字形覆蓋率：換成預乘 alpha 的 BGRA，顏色跟著工作列深淺。
-            let (r, g, b) = if light {
-                (0x10u32, 0x10u32, 0x10u32)
-            } else {
-                (0xFFu32, 0xFFu32, 0xFFu32)
-            };
-            for pixel in pixels.iter_mut() {
-                let value = *pixel;
-                let coverage = ((value >> 16) & 0xFF)
-                    .max((value >> 8) & 0xFF)
-                    .max(value & 0xFF);
-                *pixel = if coverage == 0 {
-                    0
-                } else {
-                    (coverage << 24)
-                        | ((r * coverage / 255) << 16)
-                        | ((g * coverage / 255) << 8)
-                        | (b * coverage / 255)
-                };
-            }
+            // GDI 可能還沒真的畫完，直接讀像素前要先等它。
+            let _ = GdiFlush();
+            let hover = POINTER.with_borrow(|p| p.hover);
+            layout.compose(pixels, look.volume, hover, look.light);
 
             let size = SIZE {
                 cx: width,

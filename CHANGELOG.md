@@ -1,5 +1,16 @@
 # Changelog
 
+## 未發布
+
+- **喇叭與太陽按鈕移到工作列網速旁邊**：原本在通知區域（常被收進「^」）的兩個圖示，改成接在工作列網速右邊，左鍵開面板、中鍵靜音、右鍵選單、游標提示與圖示變化都跟原本一樣；滑鼠移上去會反白。關掉「工作列網速」、工作列放不下、或 Explorer 沒回應時，自動換回通知區域的圖示，不會兩邊都沒有。
+- **點網速看各軟體的流量**：新的網路面板列出每個軟體的上傳／下載速度、累計量與連線數，快的排前面；滑鼠在清單上時順序不會跳動。
+- **單一軟體的限制**：點進軟體可以設最大下載、最大上傳（5 KB/s～100 MB/s 或不限）、關掉它的網路，或一次移除限制。設定存在 `settings.json` 的 `net_rules`。
+  - 參考 [Throttle](https://github.com/FrancescoCoding/Throttle)（MIT）的做法：[WinDivert](https://github.com/basil00/WinDivert) 攔封包、對應到程式、用權杖桶限速。引擎重寫，授權聲明在新增的 `THIRD_PARTY_NOTICES.md`。
+  - **主程式維持一般權限**：在面板按「開始」才跳 UAC，由同一個 exe 的 `--netctl` helper（沒有視窗）負責攔截，兩邊用具名管道溝通、互相確認身分。按「否」或驅動被擋下時會顯示原因，其他功能照常。
+  - **不會把人留在沒有網路的狀態**：限制只在 helper 運作時有效；停止、離開、任何一邊當掉都會馬上解除。沒有任何限制時只複製封包計算流量，不經手原本的封包。`svchost` 與 Windows 系統只能限速、不能斷網。
+  - **驅動不包進 exe**：第一次按「開始」才從 WinDivert 官方 release 下載，SHA-256 驗證後安裝到 `C:\Program Files\WinRestSetting\`；避免防毒軟體因為驅動把整個程式隔離。
+  - 新增相依 `sha2`、`flate2`（本來就在相依樹裡），`windows` crate 功能 `Win32_Networking_WinHttp`、`Win32_Networking_WinSock`、`Win32_System_Pipes`、`Win32_UI_Controls`、`Win32_UI_Input_KeyboardAndMouse`。
+
 ## v0.14.0 — 2026-12-21
 
 - **設定視窗改成 Windows 11「設定」App 的版面**
