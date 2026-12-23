@@ -3,24 +3,42 @@ on:
   push:
     branches: [tmp/verify-windows]
 permissions:
-  contents: read
+  contents: write
 jobs:
   panel:
     strategy:
       fail-fast: false
       matrix:
-        variant: [after]
+        variant: [before, after]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: tmp-panel-${{ matrix.variant }}-${{ github.sha }}
+          restore-keys: tmp-panel-
       - if: matrix.variant == 'before'
         run: git checkout origin/main -- src
       - run: python tmp/harness.py
       - run: cargo build --target x86_64-pc-windows-msvc
       - shell: pwsh
-        run: ./tmp/drive.ps1 -exe "$pwd\target\x86_64-pc-windows-msvc\debug\win-rest-setting.exe" -out "$pwd\shots"
-      - uses: actions/upload-artifact@v4
-        with: { name: "shots-${{ matrix.variant }}", path: shots }
+        run: ./tmp/drive.ps1 -exe "$pwd\target\x86_64-pc-windows-msvc\debug\win-rest-setting.exe" -out "$pwd\shots" *>&1 | Tee-Object shots.txt
+      # 結果放回這個暫時分支（GITHUB_TOKEN 的 push 不會再觸發 workflow）。
+      - shell: bash
+        run: |
+          git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
+          for i in 1 2 3 4 5; do
+            git fetch -q origin tmp/verify-windows
+            rm -rf ../out && git worktree prune && git worktree add -q --detach ../out FETCH_HEAD
+            mkdir -p ../out/results/${{ matrix.variant }}
+            cp shots/* shots.txt ../out/results/${{ matrix.variant }}/
+            cd ../out && git add results && git commit -qm "tmp: results ${{ matrix.variant }}" && git push -q origin HEAD:tmp/verify-windows && exit 0
+            cd - && sleep 3
+          done
+          exit 1
