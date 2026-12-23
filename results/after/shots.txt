@@ -1,0 +1,29 @@
+traffic-1-list windows: 262512 652 140 360 568 | 197108 0 0 0 0
+traffic-2-program windows: 262512 652 337 360 371 | 197108 0 0 0 0
+traffic-3-back windows: 262512 652 140 360 568 | 197108 0 0 0 0
+traffic-4-gear windows: 262638 4 -9 1016 739 | 197108 0 0 0 0
+volume windows: 196958 652 475 360 233
+display windows: 262502 652 551 360 157 | 328180 0 0 0 0
+render viewport=Size { 344px × 216px } real=Size { 344px × 216px } wanted=224
+render viewport=Size { 344px × 512px } real=Size { 344px × 512px } wanted=520
+render viewport=Size { 344px × 512px } real=Size { 344px × 512px } wanted=520
+render viewport=Size { 344px × 512px } real=Size { 344px × 512px } wanted=520
+render viewport=Size { 344px × 560px } real=Size { 344px × 560px } wanted=568
+render viewport=Size { 344px × 560px } real=Size { 344px × 560px } wanted=568
+render viewport=Size { 344px × 560px } real=Size { 344px × 560px } wanted=568
+render viewport=Size { 344px × 560px } real=Size { 344px × 560px } wanted=568
+render viewport=Size { 344px × 560px } real=Size { 344px × 560px } wanted=568
+render viewport=Size { 344px × 363px } real=Size { 344px × 363px } wanted=371
+render viewport=Size { 344px × 363px } real=Size { 344px × 363px } wanted=371
+render viewport=Size { 344px × 363px } real=Size { 344px × 363px } wanted=371
+render viewport=Size { 344px × 363px } real=Size { 344px × 363px } wanted=371
+render viewport=Size { 344px × 363px } real=Size { 344px × 363px } wanted=371
+render viewport=Size { 344px × 363px } real=Size { 344px × 363px } wanted=371
+render viewport=Size { 344px × 363px } real=Size { 344px × 363px } wanted=371
+render viewport=Size { 344px × 560px } real=Size { 344px × 560px } wanted=568
+render viewport=Size { 344px × 560px } real=Size { 344px × 560px } wanted=568
+render viewport=Size { 344px × 560px } real=Size { 344px × 560px } wanted=568
+render viewport=Size { 344px × 560px } real=Size { 344px × 560px } wanted=568
+render viewport=Size { 344px × 560px } real=Size { 344px × 560px } wanted=568
+render viewport=Size { 344px × 560px } real=Size { 344px × 560px } wanted=568
+render viewport=Size { 344px × 560px } real=Size { 344px × 560px } wanted=568
