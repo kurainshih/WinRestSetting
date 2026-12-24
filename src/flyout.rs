@@ -690,11 +690,15 @@ fn max_panel_height(cx: &App) -> f32 {
 }
 
 /// 把面板放到匣圖示所在螢幕、貼著工作列的角落，並設定高度。
-fn place(window: &mut Window, cx: &App, anchor: Option<(i32, i32)>, height: f32) {
+fn place(window: &mut Window, cx: &mut App, anchor: Option<(i32, i32)>, height: f32) {
     let height = height.min(max_panel_height(cx));
     #[cfg(windows)]
     {
         if native::place(window, anchor, PANEL_WIDTH, height) {
+            // 這裡一定在 GPUI 的 update 裡面，`SetWindowPos` 當場送出的 WM_SIZE 會因為
+            // 視窗正在被使用而通知不到 GPUI：視窗變高了，內容卻照舊的大小排版，
+            // 下半部整片空白。所以放好之後要自己通知一次。
+            window.bounds_changed(cx);
             return;
         }
     }
@@ -741,10 +745,12 @@ fn setup_common<V: 'static>(
     (focus, activation)
 }
 
+/// 面板右上角的齒輪：收起面板，打開設定視窗（`page` 決定停在哪一頁）。
 fn settings_button<V: 'static>(
     id: &str,
     palette: Palette,
     cmd_tx: Option<mpsc::Sender<TrayCommand>>,
+    page: TrayCommand,
     cx: &mut Context<V>,
 ) -> Stateful<Div> {
     icon_button(
@@ -754,7 +760,7 @@ fn settings_button<V: 'static>(
     )
     .on_click(cx.listener(move |_, _, window, _| {
         if let Some(tx) = &cmd_tx {
-            let _ = tx.send(TrayCommand::ShowWindow);
+            let _ = tx.send(page.clone());
         }
         window.remove_window();
     }))
@@ -1278,7 +1284,13 @@ impl Render for VolumeFlyout {
             )
             .child(header(
                 "音量",
-                settings_button("volume-settings", palette, self.cmd_tx.clone(), cx),
+                settings_button(
+                    "volume-settings",
+                    palette,
+                    self.cmd_tx.clone(),
+                    TrayCommand::ShowWindow,
+                    cx,
+                ),
                 palette,
             ));
 
@@ -1814,7 +1826,13 @@ impl Render for DisplayFlyout {
             )
             .child(header(
                 "螢幕",
-                settings_button("display-settings", palette, self.cmd_tx.clone(), cx),
+                settings_button(
+                    "display-settings",
+                    palette,
+                    self.cmd_tx.clone(),
+                    TrayCommand::ShowWindow,
+                    cx,
+                ),
                 palette,
             ));
         if let Some(projection) = self.projection.filter(|p| p.is_multi()) {
@@ -1911,12 +1929,12 @@ impl Render for DisplayFlyout {
 mod native {
     use gpui::Window;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows::Win32::Foundation::{HWND, POINT};
+    use windows::Win32::Foundation::{HWND, POINT, RECT};
     use windows::Win32::Graphics::Dwm::{
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
     };
     use windows::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+        ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
     };
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
@@ -1924,8 +1942,8 @@ mod native {
         ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETTASKBARPOS, APPBARDATA, SHAppBarMessage,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, HWND_TOPMOST, SWP_SHOWWINDOW,
-        SetForegroundWindow, SetWindowPos,
+        GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+        HWND_TOPMOST, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
     };
 
     use super::SCREEN_MARGIN;
@@ -1935,6 +1953,44 @@ mod native {
         match handle.as_raw() {
             RawWindowHandle::Win32(h) => Some(HWND(h.hwnd.get() as *mut std::ffi::c_void)),
             _ => None,
+        }
+    }
+
+    /// 視窗四邊看不見的框（左、上、右、下，實體像素）：Windows 的彈出視窗外圍有一圈
+    /// 透明的框，內容區比 `SetWindowPos` 給的大小小一圈，不補回來面板最下面會被切掉幾像素。
+    unsafe fn frame(hwnd: HWND) -> [i32; 4] {
+        let (mut outer, mut inner) = (RECT::default(), RECT::default());
+        let mut origin = POINT::default();
+        unsafe {
+            if GetWindowRect(hwnd, &mut outer).is_err()
+                || GetClientRect(hwnd, &mut inner).is_err()
+                || !ClientToScreen(hwnd, &mut origin).as_bool()
+            {
+                return [0; 4];
+            }
+        }
+        [
+            origin.x - outer.left,
+            origin.y - outer.top,
+            outer.right - origin.x - inner.right,
+            outer.bottom - origin.y - inner.bottom,
+        ]
+        .map(|edge| edge.max(0))
+    }
+
+    /// 移動視窗，讓內容區（不含看不見的框）剛好是這個位置與大小。
+    unsafe fn move_to(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) -> windows::core::Result<()> {
+        unsafe {
+            let [left, top, right, bottom] = frame(hwnd);
+            SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                x - left,
+                y - top,
+                w + left + right,
+                h + top + bottom,
+                SWP_SHOWWINDOW,
+            )
         }
     }
 
@@ -1993,14 +2049,15 @@ mod native {
             } else {
                 work.bottom - h - margin
             };
-            if SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_SHOWWINDOW).is_err() {
+            let dpi_changes = GetDpiForWindow(hwnd) != dpi_x;
+            if move_to(hwnd, x, y, w, h).is_err() {
                 return false;
             }
             // 面板上次開在另一個 DPI 的螢幕時，搬過來會觸發 WM_DPICHANGED，
             // 視窗框架照系統建議的矩形再移一次，面板就偏離角落或大小不對。
-            // DPI 跟目標螢幕不一樣時，換完 DPI 後再放一次。
-            if GetDpiForWindow(hwnd) != dpi_x {
-                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_SHOWWINDOW);
+            // 原本的 DPI 跟目標螢幕不一樣時，換完 DPI 後再放一次（框的粗細也跟著 DPI 變）。
+            if dpi_changes {
+                let _ = move_to(hwnd, x, y, w, h);
             }
             // Win11 圓角（Win10 不支援，失敗就算了）。
             let corner = DWMWCP_ROUND;

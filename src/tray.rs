@@ -79,6 +79,8 @@ pub enum TrayCommand {
     },
     /// 顯示主視窗（設定／最佳化／工具…），視窗已關閉時重新開啟。
     ShowWindow,
+    /// 顯示主視窗並切到「網路」頁（網路面板的齒輪）。
+    ShowNetwork,
     /// 結束程式。
     Quit,
     /// 匣執行緒改了系統狀態（快捷鍵／選單），主視窗與面板重新讀取。
@@ -221,6 +223,22 @@ pub fn hide_main_window() {
                 let _ = ShowWindow(HWND(hwnd), SW_HIDE);
             }
         }
+    }
+}
+
+/// 主視窗看不看得到（藏在系統匣或最小化時不用一直更新畫面）。
+pub fn main_window_visible() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+        find_main_window().is_some_and(|hwnd| unsafe {
+            IsWindowVisible(HWND(hwnd)).as_bool() && !IsIconic(HWND(hwnd)).as_bool()
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        true
     }
 }
 
