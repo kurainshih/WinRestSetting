@@ -20,7 +20,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    App, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size,
+    App, Bounds, Pixels, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px,
+    size,
 };
 
 /// 看圖模式的命令列參數。
@@ -52,7 +53,17 @@ pub fn run(path: Option<PathBuf>) {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
-            let bounds = Bounds::centered(None, size(px(1100.), px(760.)), cx);
+            // 小螢幕（例如 1366×768）放不下預設大小，標題列會跑到畫面外面。
+            let screen = cx.primary_display().map(|display| display.bounds().size);
+            let fit = |wanted: f32, screen: Option<Pixels>| match screen {
+                Some(screen) => px(wanted).min(screen * 0.85),
+                None => px(wanted),
+            };
+            let wanted = size(
+                fit(1100., screen.map(|s| s.width)),
+                fit(760., screen.map(|s| s.height)),
+            );
+            let bounds = Bounds::centered(None, wanted, cx);
             let task = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),

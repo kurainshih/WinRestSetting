@@ -19,6 +19,7 @@ public class W{
  public static List<string> List(uint pid){var o=new List<string>();EnumWindows((h,l)=>{uint p;GetWindowThreadProcessId(h,out p);if(p==pid&&IsWindowVisible(h)){R r;GetWindowRect(h,out r);var s=new StringBuilder(300);GetWindowText(h,s,300);o.Add(h+"|"+r.l+"|"+r.t+"|"+(r.r-r.l)+"|"+(r.b-r.t)+"|"+s);}return true;},IntPtr.Zero);return o;}
  public static void Down(int x,int y){SetCursorPos(x,y);System.Threading.Thread.Sleep(200);mouse_event(2,0,0,0,UIntPtr.Zero);System.Threading.Thread.Sleep(60);}
  public static void Up(){mouse_event(4,0,0,0,UIntPtr.Zero);}
+ public static void RClick(int x,int y){SetCursorPos(x,y);System.Threading.Thread.Sleep(300);mouse_event(8,0,0,0,UIntPtr.Zero);System.Threading.Thread.Sleep(60);mouse_event(16,0,0,0,UIntPtr.Zero);}
  public static void Click(int x,int y){Down(x,y);Up();}
  public static void Move(int x,int y){SetCursorPos(x,y);}
  public static void Wheel(int d){mouse_event(0x800,0,0,unchecked((uint)d),UIntPtr.Zero);}
@@ -38,7 +39,7 @@ function Keys($k,$ms=700){ [System.Windows.Forms.SendKeys]::SendWait($k); Start-
 function View($name,$file){ $script:p=Start-Process $exe -ArgumentList @('--view',"`"$file`"") -PassThru -RedirectStandardError "$out\$name.err"
   $t=Get-Date; while(((Get-Date)-$t).TotalSeconds -lt 20 -and -not (Wins)){ Start-Sleep -Milliseconds 50 }; "$name window after $([int]((Get-Date)-$t).TotalMilliseconds) ms"; Start-Sleep 3 }
 function Stop(){ Stop-Process -Id $script:p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1 }
-function Rect(){ (Wins)[0].Split('|') }
+function Rect(){ @(Wins)[0].Split('|') }
 Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize AppsUseLightTheme 0 -Type DWord
 # --- 看圖視窗 ---
 View 'v01-open' "$pics\IMG_1.jpg"; Note 'v01-open'
@@ -71,7 +72,7 @@ $script:p=Start-Process $exe -ArgumentList '--view' -PassThru; Start-Sleep 3; No
 $uc='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.png\UserChoice'
 "default before: $((Get-ItemProperty $uc -ErrorAction SilentlyContinue).ProgId)"
 $env:WINREST_PAGE='viewer'; $script:p=Start-Process $exe -PassThru; Start-Sleep 7; $env:WINREST_PAGE=$null; Note 's01-page'
-$r=(Wins | ? { ([int]$_.Split('|')[3]) -gt 700 })[0].Split('|'); $x=[int]$r[1]; $y=[int]$r[2]; $w=[int]$r[3]
+$r=@(Wins | ? { ([int]$_.Split('|')[3]) -gt 700 })[0].Split('|'); $x=[int]$r[1]; $y=[int]$r[2]; $w=[int]$r[3]
 [W]::Click($x+$w-85,$y+336); Start-Sleep 2; Note 's02-registered'
 "after: $(([A]::List('.png')) -join ', ')"
 "default after: $((Get-ItemProperty $uc -ErrorAction SilentlyContinue).ProgId)"
@@ -86,8 +87,15 @@ Get-Process win-rest-setting | ? { $_.Id -ne $script:p.Id } | Stop-Process -Forc
 "main alive: $(-not $script:p.HasExited)"
 [W]::Click($x+$w-85,$y+336); Start-Sleep 2; Note 's05-unregistered'
 "removed: $(([A]::List('.png')) -join ', ')"
+[W]::RClick(740,744); Start-Sleep 2; Shot 's06-taskbar-menu'
+Keys '{UP}{UP}{UP}{UP}{UP}' 600; Shot 's07-menu-item'; Keys '{ENTER}' 3500; Shot 's08-after-menu'
+Get-CimInstance Win32_Process -Filter "name='win-rest-setting.exe'" | % { "proc $($_.ProcessId): $($_.CommandLine)" }
+Get-Process win-rest-setting | ? { $_.Id -ne $script:p.Id } | Stop-Process -Force
 "left: $(Test-Path HKCU:\Software\Classes\WinRestSetting.Image) $(Test-Path HKCU:\Software\WinRestSetting)"
 Stop
 Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize AppsUseLightTheme 1 -Type DWord
 View 'v30-light' "$pics\IMG_2.jpg"; Keys 'i' 1200; Note 'v30-light'; Stop
+Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize AppsUseLightTheme 0 -Type DWord
+Set-DisplayResolution -Width 1600 -Height 900 -Force; Start-Sleep 3
+View 'v31-large' "$pics\IMG_1.jpg"; Note 'v31-large'; Keys 'i' 1200; Note 'v32-large-info'; Stop
 Get-ChildItem "$out\*.err" | ? Length -gt 0 | % { "== $($_.Name)"; Get-Content $_ | Select-Object -First 15 }

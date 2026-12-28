@@ -367,8 +367,13 @@ impl ViewerWindow {
                 this.loading.remove(&path);
                 match result {
                     Ok(picture) => {
+                        let wanted = this.current() == Some(&path);
                         for old in this.pictures.insert(path, Arc::new(picture)) {
                             this.release(&old.image, cx);
+                        }
+                        // 重新讀取時路徑沒變，也要換成新的內容。
+                        if wanted {
+                            this.present(cx);
                         }
                     }
                     Err(reason) => {
@@ -557,12 +562,16 @@ impl ViewerWindow {
 
     /// 一次做一張看得到的縮圖，離目前這張近的先做。
     fn pump_thumbs(&mut self, cx: &mut Context<Self>) {
-        if self.thumb_loading || !self.show_strip() {
+        // 目前這張先解好；正在解碼的等它解完直接縮小，不要同一個檔案解兩次。
+        if self.thumb_loading || !self.show_strip() || self.is_busy() {
             return;
         }
         let missing = self
             .thumb_range()
-            .filter(|&i| self.thumbs.get(&self.files[i]).is_none())
+            .filter(|&i| {
+                let path = &self.files[i];
+                self.thumbs.get(path).is_none() && !self.loading.contains(path)
+            })
             .min_by_key(|i| i.abs_diff(self.index));
         let Some(path) = missing.map(|i| self.files[i].clone()) else {
             return;

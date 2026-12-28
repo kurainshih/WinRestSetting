@@ -232,7 +232,7 @@ impl Glyph {
                 Glyph::Device => "\u{E772}",
                 Glyph::Equalizer => "\u{E9E9}",
                 Glyph::Picture => "\u{E8B9}",
-                Glyph::Folder => "\u{E838}",
+                Glyph::Folder => "\u{E8B7}",
                 Glyph::ChevronLeft => "\u{E76B}",
                 Glyph::ZoomIn => "\u{E8A3}",
                 Glyph::ZoomOut => "\u{E71F}",
