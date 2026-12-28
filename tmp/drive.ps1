@@ -77,7 +77,7 @@ $r=@(Wins | ? { ([int]$_.Split('|')[3]) -gt 700 })[0].Split('|'); $x=[int]$r[1];
 "after: $(([A]::List('.png')) -join ', ')"
 "default after: $((Get-ItemProperty $uc -ErrorAction SilentlyContinue).ProgId)"
 $cmd=(Get-ItemProperty 'HKCU:\Software\Classes\WinRestSetting.Image\shell\open\command' -ErrorAction SilentlyContinue).'(default)'; "command: $cmd"
-if($cmd){ cmd /c "start `"`" $($cmd.Replace('%1',"$pics\資料夾 一\風景 圖.jpg"))"; Start-Sleep 4; Shot 's03-opened-by-command'
+if($cmd){ $m=[regex]::Match($cmd,'^"([^"]+)" (.*)$'); Start-Process $m.Groups[1].Value -ArgumentList $m.Groups[2].Value.Replace('%1',"$pics\資料夾 一\風景 圖.jpg"); Start-Sleep 4; Shot 's03-opened-by-command'
  Get-CimInstance Win32_Process -Filter "name='win-rest-setting.exe'" | % { "proc $($_.ProcessId): $($_.CommandLine)" }
  Get-Process win-rest-setting | ? { $_.Id -ne $script:p.Id } | Stop-Process -Force; Start-Sleep 1 }
 [W]::Click($x+$w-105,$y+205); Start-Sleep 4; Shot 's04-launched-from-page'

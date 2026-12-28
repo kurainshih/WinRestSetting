@@ -12,7 +12,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fast_image_resize as fir;
+use fast_image_resize::pixels::{U8x3, U8x4};
+use fast_image_resize::{self as fir};
 use gpui::{RenderImage, swap_rgba_pa_to_bgra};
 use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
 use image::metadata::Orientation;
@@ -78,13 +79,8 @@ pub fn thumbnail_of(picture: &Picture, edge: u32) -> Arc<RenderImage> {
     match view(&picture.image) {
         Some(pixels) if pixels.width().max(pixels.height()) > edge => {
             let (w, h) = fit(pixels.width(), pixels.height(), edge);
-            match resize(
-                pixels.as_raw(),
-                pixels.dimensions(),
-                (w, h),
-                fir::PixelType::U8x4,
-            )
-            .and_then(|data| RgbaImage::from_raw(w, h, data))
+            match resize::<U8x4>(pixels.as_raw(), pixels.dimensions(), (w, h))
+                .and_then(|data| RgbaImage::from_raw(w, h, data))
             {
                 Some(small) => render(small),
                 None => picture.image.clone(),
@@ -343,15 +339,14 @@ fn shrink(image: DynamicImage, edge: u32) -> DynamicImage {
     let (w, h) = fit(size.0, size.1, edge);
     if image.color().has_alpha() {
         let pixels = image.into_rgba8();
-        match resize(&pixels, size, (w, h), fir::PixelType::U8x4)
-            .and_then(|data| RgbaImage::from_raw(w, h, data))
+        match resize::<U8x4>(&pixels, size, (w, h)).and_then(|data| RgbaImage::from_raw(w, h, data))
         {
             Some(small) => DynamicImage::ImageRgba8(small),
             None => DynamicImage::ImageRgba8(pixels).thumbnail_exact(w, h),
         }
     } else {
         let pixels = image.into_rgb8();
-        match resize(&pixels, size, (w, h), fir::PixelType::U8x3)
+        match resize::<U8x3>(&pixels, size, (w, h))
             .and_then(|data| image::RgbImage::from_raw(w, h, data))
         {
             Some(small) => DynamicImage::ImageRgb8(small),
@@ -360,20 +355,19 @@ fn shrink(image: DynamicImage, edge: u32) -> DynamicImage {
     }
 }
 
-fn resize(
-    pixels: &[u8],
-    from: (u32, u32),
-    to: (u32, u32),
-    kind: fir::PixelType,
-) -> Option<Vec<u8>> {
-    let source = fir::images::ImageRef::new(from.0, from.1, pixels, kind).ok()?;
-    let mut target = fir::images::Image::new(to.0, to.1, kind);
+/// 直接指定像素型別：通用的 `Resizer::resize` 會把十幾種像素格式都編進 exe。
+fn resize<P: fir::PixelTrait>(pixels: &[u8], from: (u32, u32), to: (u32, u32)) -> Option<Vec<u8>> {
+    use fir::images::{TypedImage, TypedImageRef};
+    let source = TypedImageRef::<P>::from_buffer(from.0, from.1, pixels).ok()?;
+    let mut data = vec![0; to.0 as usize * to.1 as usize * size_of::<P>()];
+    let mut target = TypedImage::<P>::from_buffer(to.0, to.1, &mut data).ok()?;
     let options = fir::ResizeOptions::new()
         .resize_alg(fir::ResizeAlg::Convolution(fir::FilterType::Bilinear));
     fir::Resizer::new()
-        .resize(&source, &mut target, &options)
+        .resize_typed(&source, &mut target, &options)
         .ok()?;
-    Some(target.into_vec())
+    drop(target);
+    Some(data)
 }
 
 #[cfg(test)]
