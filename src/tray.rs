@@ -488,6 +488,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         &MenuItem::with_id("mute", "靜音切換", true, None),
         &PredefinedMenuItem::separator(),
         &MenuItem::with_id("traffic-v", "各軟體的網路流量…", true, None),
+        &MenuItem::with_id("view-v", "看圖…", true, None),
         &MenuItem::with_id("show-v", "設定…", true, None),
         &net_speed_items[0],
         &startup_items[0],
@@ -501,6 +502,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         &MenuItem::with_id("bri-down", "亮度 －5%", true, None),
         &PredefinedMenuItem::separator(),
         &MenuItem::with_id("traffic-d", "各軟體的網路流量…", true, None),
+        &MenuItem::with_id("view-d", "看圖…", true, None),
         &MenuItem::with_id("show-d", "設定…", true, None),
         &net_speed_items[1],
         &startup_items[1],
@@ -511,6 +513,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
     let _ = speed_menu.append_items(&[
         &MenuItem::with_id("traffic-n", "各軟體的網路流量…", true, None),
         &PredefinedMenuItem::separator(),
+        &MenuItem::with_id("view-n", "看圖…", true, None),
         &MenuItem::with_id("show-n", "設定…", true, None),
         &net_speed_items[2],
         &PredefinedMenuItem::separator(),
@@ -749,6 +752,11 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
                 }
                 "show-v" | "show-d" | "show-n" => {
                     let _ = cmd_tx.send(TrayCommand::ShowWindow);
+                }
+                "view-v" | "view-d" | "view-n" => {
+                    if let Err(e) = crate::viewer::launch() {
+                        let _ = cmd_tx.send(TrayCommand::Status(e));
+                    }
                 }
                 "sound-mixer" => open_uri("ms-settings:apps-volume"),
                 "sound-settings" => open_uri("ms-settings:sound"),

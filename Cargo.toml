@@ -1,6 +1,6 @@
 [package]
 name = "win-rest-setting"
-version = "0.15.0"
+version = "0.16.0"
 edition = "2024"
 description = "Windows 設定工具（純 Rust）：逐程式音量（EarTrumpet 風格）、螢幕亮度（Twinkle Tray 風格）與最佳化／自訂（optimizerDuck 風格，Rust 重寫），GPUI 介面"
 license = "MIT"
@@ -12,12 +12,34 @@ path = "src/main.rs"
 
 [dependencies]
 async-channel = "2"
+fast_image_resize = "6.2"
 flate2 = "1"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
+# `image`、`resvg`、`smallvec` 本來就在 GPUI 的相依樹裡，版本要跟它一樣才不會編進兩份。
+image = { version = "0.25", default-features = false, features = [
+    "bmp",
+    "gif",
+    "ico",
+    "jpeg",
+    "png",
+    "pnm",
+    "qoi",
+    "tga",
+    "tiff",
+    "webp",
+] }
+kamadak-exif = "0.6"
+resvg = { version = "0.49", default-features = false, features = [
+    "memmap-fonts",
+    "raster-images",
+    "system-fonts",
+    "text",
+] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+smallvec = "1"
 
 [target.'cfg(windows)'.dependencies]
 global-hotkey = "0.11.0"
@@ -47,6 +69,7 @@ windows = { version = "0.62", features = [
     "Win32_System_SystemInformation",
     "Win32_System_Services",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_Devices_HumanInterfaceDevice",
     "Win32_Devices_DeviceAndDriverInstallation",
