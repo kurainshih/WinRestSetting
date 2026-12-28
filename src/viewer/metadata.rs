@@ -26,7 +26,11 @@ pub fn read(path: &Path) -> Vec<Row> {
         return rows;
     };
     let fields: [(&'static str, Option<String>); 8] = [
-        ("拍攝時間", text(&exif, Tag::DateTimeOriginal)),
+        (
+            "拍攝時間",
+            // EXIF 的日期寫成「2026:10:18 17:32:05」。
+            text(&exif, Tag::DateTimeOriginal).map(|v| v.replacen(':', "-", 2)),
+        ),
         ("相機", camera(&exif)),
         ("鏡頭", text(&exif, Tag::LensModel)),
         ("光圈", text(&exif, Tag::FNumber).map(|v| format!("f/{v}"))),
@@ -171,6 +175,7 @@ mod tests {
             ascii(Tag::Model, "Canon EOS R6  "),
             rational(Tag::FNumber, &[(28, 10)]),
             rational(Tag::ExposureTime, &[(1, 250)]),
+            ascii(Tag::DateTimeOriginal, "2026:10:18 17:32:05"),
             ascii(Tag::GPSLatitudeRef, "N"),
             rational(Tag::GPSLatitude, &[(25, 1), (2, 1), (0, 1)]),
             ascii(Tag::GPSLongitudeRef, "E"),
@@ -189,6 +194,7 @@ mod tests {
         assert_eq!(get("光圈"), Some("f/2.8"));
         assert_eq!(get("快門"), Some("1/250 秒"));
         assert_eq!(get("GPS 位置"), Some("北緯 25.03333°, 東經 121.56500°"));
+        assert_eq!(get("拍攝時間"), Some("2026-10-18 17:32:05"));
         assert_eq!(get("鏡頭"), None);
     }
 

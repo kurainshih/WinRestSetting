@@ -1,6 +1,6 @@
 //! 設定視窗的「看圖」頁：打開看圖視窗、加到 Windows 的「開啟檔案」清單。
 
-use gpui::{Context, Div, div, prelude::*};
+use gpui::{Context, Div, div, prelude::*, px};
 
 use super::WinRestApp;
 use crate::fluent::{self, ButtonKind, Glyph, Theme};
@@ -81,19 +81,20 @@ impl WinRestApp {
             .child(windows)
             .child(fluent::group_header(t, "操作"))
             .child(
-                fluent::group().children(SHORTCUTS.map(|(action, keys)| {
-                    fluent::card_row(
-                        t,
-                        None,
-                        action,
-                        None,
+                fluent::card_shell(t)
+                    .py(px(8.))
+                    .children(SHORTCUTS.map(|(action, keys)| {
                         div()
+                            .flex()
+                            .flex_row()
+                            .justify_between()
+                            .gap(px(16.))
+                            .px(px(fluent::CARD_PAD_X))
+                            .py(px(6.))
                             .text_sm()
-                            .text_color(t.text_secondary)
-                            .child(keys),
-                    )
-                    .min_h_0()
-                })),
+                            .child(div().flex_none().child(action))
+                            .child(div().text_color(t.text_secondary).child(keys))
+                    })),
             )
             .child(fluent::caption(
                 t,

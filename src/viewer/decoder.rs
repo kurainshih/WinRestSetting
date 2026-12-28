@@ -161,7 +161,7 @@ fn describe(error: &image::ImageError) -> String {
     match error {
         image::ImageError::Unsupported(_) => format!("不支援這種圖片：{error}"),
         image::ImageError::Limits(_) => "圖片太大，記憶體放不下".to_string(),
-        _ => format!("圖片內容有問題：{error}"),
+        _ => "圖片內容有問題，可能沒有下載完或已經損壞".to_string(),
     }
 }
 
@@ -280,7 +280,10 @@ fn decode_svg(bytes: &[u8], max_edge: u32) -> Result<Picture, String> {
     let (pw, ph) = (pixmap.width(), pixmap.height());
     let mut data = pixmap.take();
     // tiny-skia 的像素是預乘的，要還原。
-    data.chunks_exact_mut(4).for_each(swap_rgba_pa_to_bgra);
+    data.as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .for_each(|px| swap_rgba_pa_to_bgra(px));
     let image = RgbaImage::from_raw(pw, ph, data).ok_or_else(|| bad(&"尺寸不正確"))?;
     Ok(Picture {
         image: render(image),
@@ -298,7 +301,11 @@ fn render(bgra: RgbaImage) -> Arc<RenderImage> {
 
 fn to_bgra(image: DynamicImage) -> RgbaImage {
     let mut pixels = image.into_rgba8();
-    pixels.chunks_exact_mut(4).for_each(|px| px.swap(0, 2));
+    pixels
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .for_each(|px| px.swap(0, 2));
     pixels
 }
 

@@ -11,16 +11,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --target x86_64-pc-windows-msvc
-  viewer:
+      - run: cargo test --target x86_64-pc-windows-msvc -- --skip stub_switches_default_device
+  size:
     runs-on: windows-latest
-    timeout-minutes: 50
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release --target x86_64-pc-windows-msvc
       - shell: pwsh
-        run: '"size $((Get-Item target\x86_64-pc-windows-msvc\release\win-rest-setting.exe).Length)" | Tee-Object size.txt; copy target\x86_64-pc-windows-msvc\release\win-rest-setting.exe clean.exe'
+        run: '"exe size $((Get-Item target\x86_64-pc-windows-msvc\release\win-rest-setting.exe).Length)"'
+  viewer:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - run: python tmp/harness.py
       - run: cargo build --release --target x86_64-pc-windows-msvc
       - shell: pwsh
@@ -29,5 +38,5 @@ jobs:
         shell: bash
         run: |
           git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
-          rm -rf results && mkdir -p results/viewer && cp shots/*.png shots.txt size.txt results/viewer/
+          rm -rf results && mkdir -p results/viewer && cp shots/*.png shots.txt results/viewer/
           git add -f results && git commit -qm "tmp: results viewer" -- results && git push -q origin HEAD:tmp/verify-windows

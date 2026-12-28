@@ -72,7 +72,7 @@ $uc='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.png\User
 "default before: $((Get-ItemProperty $uc -ErrorAction SilentlyContinue).ProgId)"
 $env:WINREST_PAGE='viewer'; $script:p=Start-Process $exe -PassThru; Start-Sleep 7; $env:WINREST_PAGE=$null; Note 's01-page'
 $r=(Wins | ? { ([int]$_.Split('|')[3]) -gt 700 })[0].Split('|'); $x=[int]$r[1]; $y=[int]$r[2]; $w=[int]$r[3]
-[W]::Click($x+$w-85,$y+315); Start-Sleep 2; Note 's02-registered'
+[W]::Click($x+$w-85,$y+336); Start-Sleep 2; Note 's02-registered'
 "after: $(([A]::List('.png')) -join ', ')"
 "default after: $((Get-ItemProperty $uc -ErrorAction SilentlyContinue).ProgId)"
 $cmd=(Get-ItemProperty 'HKCU:\Software\Classes\WinRestSetting.Image\shell\open\command' -ErrorAction SilentlyContinue).'(default)'; "command: $cmd"
@@ -84,7 +84,7 @@ Get-Process win-rest-setting | % { "running $($_.Id) $($_.MainWindowTitle)" }
 # 看圖程序被強制結束，主程式還在。
 Get-Process win-rest-setting | ? { $_.Id -ne $script:p.Id } | Stop-Process -Force; Start-Sleep 1
 "main alive: $(-not $script:p.HasExited)"
-[W]::Click($x+$w-85,$y+315); Start-Sleep 2; Note 's05-unregistered'
+[W]::Click($x+$w-85,$y+336); Start-Sleep 2; Note 's05-unregistered'
 "removed: $(([A]::List('.png')) -join ', ')"
 "left: $(Test-Path HKCU:\Software\Classes\WinRestSetting.Image) $(Test-Path HKCU:\Software\WinRestSetting)"
 Stop

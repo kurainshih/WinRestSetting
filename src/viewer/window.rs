@@ -228,7 +228,7 @@ impl ViewerWindow {
                 self.pump_thumbs(cx);
             }
             Ok((files, _)) if files.is_empty() => {
-                self.problem = Some("這個資料夾裡沒有看得懂的圖片".to_string());
+                self.problem = Some("這個資料夾裡沒有可以顯示的圖片".to_string());
             }
             Ok((files, index)) => {
                 self.files = files;
@@ -321,6 +321,13 @@ impl ViewerWindow {
             return;
         };
         self.pictures.touch(&current);
+        if self.failed.contains_key(&current) {
+            // 打不開：不要留著上一張，工具列才不會對著看不到的圖縮放、旋轉。
+            if let Some(old) = self.shown.take() {
+                self.release(&old.picture.image, cx);
+            }
+            self.set_frame(None, cx);
+        }
         if self.is_busy() && self.pictures.get(&current).is_some() {
             self.present(cx);
         }
@@ -976,6 +983,7 @@ impl ViewerWindow {
     }
 
     /// 工具列的一個圖示按鈕。
+    #[allow(clippy::too_many_arguments)]
     fn tool(
         &self,
         t: Theme,
