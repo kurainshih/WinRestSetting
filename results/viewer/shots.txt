@@ -1,0 +1,100 @@
+v01-open window after 118 ms
+v01-open | 262630|-8|-19|1040|759|IMG_1.jpg - WinRestSetting 看圖 | 104 MB
+InvalidOperation: D:\a\WinRestSetting\WinRestSetting\tmp\drive.ps1:41
+Line |
+  41 |  function Rect(){ (Wins)[0].Split('|') }
+     |                   ~~~~~~~~~~~~~~~~~~~~
+     | Method invocation failed because [System.Char] does not contain a method named 'Split'.
+
+InvalidOperation: D:\a\WinRestSetting\WinRestSetting\tmp\drive.ps1:45
+Line |
+  45 |  $r=Rect; $x=[int]$r[1]; $y=[int]$r[2]; $w=[int]$r[3]; $h=[int]$r[4];  …
+     |           ~~~~~~~~~~~~~
+     | Cannot index into a null array.
+
+InvalidOperation: D:\a\WinRestSetting\WinRestSetting\tmp\drive.ps1:45
+Line |
+  45 |  $r=Rect; $x=[int]$r[1]; $y=[int]$r[2]; $w=[int]$r[3]; $h=[int]$r[4];  …
+     |                          ~~~~~~~~~~~~~
+     | Cannot index into a null array.
+
+InvalidOperation: D:\a\WinRestSetting\WinRestSetting\tmp\drive.ps1:45
+Line |
+  45 |  $r=Rect; $x=[int]$r[1]; $y=[int]$r[2]; $w=[int]$r[3]; $h=[int]$r[4];  …
+     |                                         ~~~~~~~~~~~~~
+     | Cannot index into a null array.
+
+InvalidOperation: D:\a\WinRestSetting\WinRestSetting\tmp\drive.ps1:45
+Line |
+  45 |  … t; $x=[int]$r[1]; $y=[int]$r[2]; $w=[int]$r[3]; $h=[int]$r[4]; $cx=$x …
+     |                                                    ~~~~~~~~~~~~~
+     | Cannot index into a null array.
+
+v02-info | 262630|-8|-19|1040|759|IMG_1.jpg - WinRestSetting 看圖 | 106 MB
+v03-wheel-zoom | 262630|-8|-19|1040|759|IMG_1.jpg - WinRestSetting 看圖 | 106 MB
+v04-dragged | 262630|-8|-19|1040|759|IMG_1.jpg - WinRestSetting 看圖 | 106 MB
+v05-actual | 262630|-8|-19|1040|759|IMG_1.jpg - WinRestSetting 看圖 | 291 MB
+v06-rotated | 262630|-8|-19|1040|759|IMG_1.jpg - WinRestSetting 看圖 | 221 MB
+v07-next | 262630|-8|-19|1040|759|IMG_2.jpg - WinRestSetting 看圖 | 233 MB
+v08-exif-orientation | 262630|-8|-19|1040|759|IMG_3.jpg - WinRestSetting 看圖 | 244 MB
+v09-after-80-steps | 262630|-8|-19|1040|759|IMG_3.jpg - WinRestSetting 看圖 | 174 MB
+v10-gif-a | 262630|-8|-19|1040|759|anim.gif - WinRestSetting 看圖 | 159 MB
+v11-gif-b | 262630|-8|-19|1040|759|anim.gif - WinRestSetting 看圖 | 159 MB
+v12-gif-paused-a | 262630|-8|-19|1040|759|anim.gif - WinRestSetting 看圖 | 159 MB
+v13-gif-paused-b | 262630|-8|-19|1040|759|anim.gif - WinRestSetting 看圖 | 136 MB
+v14-fullscreen | 262630|0|0|1024|768|anim.gif - WinRestSetting 看圖 | 139 MB
+v15-fullscreen-idle | 262630|0|0|1024|768|anim.gif - WinRestSetting 看圖 | 137 MB
+v16-back | 262630|-8|-19|1040|759|anim.gif - WinRestSetting 看圖 | 137 MB
+v17-dialog | 393316|0|12|625|480|開啟圖片 ; 262630|-8|-19|1040|759|anim.gif - WinRestSetting 看圖 | 171 MB
+v18-folder-dialog | 131734|0|12|625|480|開啟資料夾 ; 262630|-8|-19|1040|759|anim.gif - WinRestSetting 看圖 | 167 MB
+v19-huge | 262630|-8|-19|1040|759|zz_huge.jpg - WinRestSetting 看圖 | 158 MB
+v20-unicode window after 59 ms
+v20-unicode | 327762|-8|-19|1040|759|風景 圖.jpg - WinRestSetting 看圖 | 89 MB
+v21-reloaded | 327762|-8|-19|1040|759|風景 圖.jpg - WinRestSetting 看圖 | 117 MB
+v22-broken window after 114 ms
+v22-broken | 197196|-8|-19|1040|759|broken.jpg - WinRestSetting 看圖 | 81 MB
+v23-folder window after 64 ms
+v23-folder | 393558|-8|-19|1040|759|anim.gif - WinRestSetting 看圖 | 62 MB
+v24-dropped-on-exe | 328268|-8|-19|1040|759|logo.svg - WinRestSetting 看圖 | 113 MB
+v25-empty | 524646|-8|-19|1040|759|WinRestSetting 看圖 | 46 MB
+before: Paint <C:\Windows\system32\mspaint.exe>, Firefox <C:\Program Files\Mozilla Firefox\firefox.exe>, Notepad <C:\Windows\system32\NOTEPAD.EXE>, Microsoft Visual Studio Version Selector <C:\Program Files (x86)\Common Files\Microsoft Shared\MSEnv\VSLauncher.exe>, Windows Media Player Legacy <C:\Program Files (x86)\Windows Media Player\wmplayer.exe>
+default before: PBrush
+s01-page | 590414|4|-9|1016|739|WinRestSetting | 52 MB
+InvalidOperation: D:\a\WinRestSetting\WinRestSetting\tmp\drive.ps1:74
+Line |
+  74 |  $r=(Wins | ? { ([int]$_.Split('|')[3]) -gt 700 })[0].Split('|'); $x=[ …
+     |  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Method invocation failed because [System.Char] does not contain a method named 'Split'.
+
+InvalidOperation: D:\a\WinRestSetting\WinRestSetting\tmp\drive.ps1:74
+Line |
+  74 |  … int]$_.Split('|')[3]) -gt 700 })[0].Split('|'); $x=[int]$r[1]; $y=[in …
+     |                                                    ~~~~~~~~~~~~~
+     | Cannot index into a null array.
+
+InvalidOperation: D:\a\WinRestSetting\WinRestSetting\tmp\drive.ps1:74
+Line |
+  74 |  … ')[3]) -gt 700 })[0].Split('|'); $x=[int]$r[1]; $y=[int]$r[2]; $w=[in …
+     |                                                    ~~~~~~~~~~~~~
+     | Cannot index into a null array.
+
+InvalidOperation: D:\a\WinRestSetting\WinRestSetting\tmp\drive.ps1:74
+Line |
+  74 |  … -gt 700 })[0].Split('|'); $x=[int]$r[1]; $y=[int]$r[2]; $w=[int]$r[3]
+     |                                                            ~~~~~~~~~~~~~
+     | Cannot index into a null array.
+
+s02-registered | 590414|4|-9|1016|739|WinRestSetting | 55 MB
+after: Paint <C:\Windows\system32\mspaint.exe>, Firefox <C:\Program Files\Mozilla Firefox\firefox.exe>, Notepad <C:\Windows\system32\NOTEPAD.EXE>, Microsoft Visual Studio Version Selector <C:\Program Files (x86)\Common Files\Microsoft Shared\MSEnv\VSLauncher.exe>, Windows Media Player Legacy <C:\Program Files (x86)\Windows Media Player\wmplayer.exe>
+default after: PBrush
+command: 
+running 3728 WinRestSetting
+main alive: True
+s05-unregistered | 590414|4|-9|1016|739|WinRestSetting | 55 MB
+removed: Paint <C:\Windows\system32\mspaint.exe>, Firefox <C:\Program Files\Mozilla Firefox\firefox.exe>, Notepad <C:\Windows\system32\NOTEPAD.EXE>, Microsoft Visual Studio Version Selector <C:\Program Files (x86)\Common Files\Microsoft Shared\MSEnv\VSLauncher.exe>, Windows Media Player Legacy <C:\Program Files (x86)\Windows Media Player\wmplayer.exe>
+left: False False
+v30-light window after 125 ms
+v30-light | 393376|-8|-19|1040|759|IMG_2.jpg - WinRestSetting 看圖 | 117 MB
+== v01-open.err
+選擇檔案：The operation was canceled by the user. (0x800704C7)
+選擇檔案：The operation was canceled by the user. (0x800704C7)
