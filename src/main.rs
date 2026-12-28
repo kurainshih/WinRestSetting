@@ -33,6 +33,7 @@
 //! v0.14：設定視窗改成 Windows 11「設定」App 的版面（左側導覽、卡片清單，`fluent.rs`）。
 //! v0.15：喇叭、太陽按鈕接在工作列網速旁邊；網路面板看各軟體流量、限速、斷網（`netcontrol.rs`）。
 //! v0.16：設定視窗的「網路」頁（`ui/network.rs`），跟網路面板共用 `traffic.rs`。
+//! v0.17：看圖視窗（`viewer.rs`，核心改自 ViewRS），`--view [路徑]` 在自己的程序裡跑。
 
 // 正式版是 GUI 程式，不要多一個黑色命令列視窗；debug 版保留主控台方便看 log。
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -64,6 +65,7 @@ mod traffic;
 mod tray;
 mod ui;
 mod usbpower;
+mod viewer;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -245,6 +247,14 @@ fn acquire_single_instance() -> bool {
 }
 
 fn main() {
+    // 看圖：獨立的程序，不受下面「只允許一份」限制。檔名可能不是合法的 Unicode，
+    // 要在 `env::args()`（遇到會 panic）之前處理。
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if let Some(path) = viewer::requested(&raw_args) {
+        viewer::run(path);
+        return;
+    }
+
     // 提權 helper 模式：執行指定的最佳化操作後即結束，不開 UI。
     let args: Vec<String> = std::env::args().collect();
     if args.len() >= 2 && args[1].starts_with("--optimize-") {
@@ -312,6 +322,9 @@ fn main() {
                 }
             })
             .detach();
+
+            // exe 換了位置或檔名（例如下載新版）：更新「開啟檔案」清單裡登記的路徑。
+            std::thread::spawn(viewer::associations::refresh_path);
 
             if cfg!(windows) {
                 // 跟 EarTrumpet 一樣只常駐系統匣：啟動時不開視窗，

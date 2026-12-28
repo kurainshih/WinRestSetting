@@ -1,6 +1,6 @@
 //! GPUI 主視窗（v0.14 起改成 Windows 11「設定」App 的版面）。
 //!
-//! - 左側導覽清單：音量、螢幕亮度、網路、設定、最佳化、裝置電量、工具（圖示＋文字，
+//! - 左側導覽清單：音量、螢幕亮度、網路、看圖、設定、最佳化、裝置電量、工具（圖示＋文字，
 //!   選取項目有淡底色與強調色指示條），最下面是「隱藏到系統匣」。
 //! - 右側：頁面標題（最佳化的子頁面用麵包屑「最佳化 › 桌面」）、右上角「重新整理」，
 //!   下面是群組標題＋圓角卡片列；可展開的卡片（程式／螢幕細部設定、亮度排程、
@@ -14,6 +14,7 @@
 //! 之後，滑桿放在卡片右邊、頁面捲動都不受影響。
 
 mod network;
+mod viewer;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -41,6 +42,7 @@ pub enum Tab {
     Volume,
     Display,
     Network,
+    Viewer,
     Settings,
     Optimize,
     Battery,
@@ -48,10 +50,11 @@ pub enum Tab {
 }
 
 /// 左側導覽清單：分頁、圖示、名稱。
-const NAV_ITEMS: [(Tab, Glyph, &str); 7] = [
+const NAV_ITEMS: [(Tab, Glyph, &str); 8] = [
     (Tab::Volume, Glyph::Volume, "音量"),
     (Tab::Display, Glyph::Brightness, "螢幕亮度"),
     (Tab::Network, Glyph::Globe, "網路"),
+    (Tab::Viewer, Glyph::Picture, "看圖"),
     (Tab::Settings, Glyph::Settings, "設定"),
     (Tab::Optimize, Glyph::Speed, "最佳化"),
     (Tab::Battery, Glyph::Battery, "裝置電量"),
@@ -214,6 +217,8 @@ pub struct WinRestApp {
     drag: Option<DragTarget>,
     /// 「網路」頁的狀態。
     network: network::NetworkPage,
+    /// 看圖有沒有登記在 Windows 的「開啟檔案」清單（切到「看圖」頁時重讀）。
+    viewer_registered: bool,
     tray_tx: Option<mpsc::Sender<TrayRequest>>,
     startup_enabled: bool,
     /// 已看過的 process 名稱：新出現的工作階段會自動套用該程式的預設設定。
@@ -334,6 +339,7 @@ impl WinRestApp {
         let settings = settings::load();
         let mut app = Self {
             network: network::NetworkPage::new(settings.net_rules.clone()),
+            viewer_registered: false,
             tab: Tab::Volume,
             opt_page: None,
             expanded: HashSet::new(),
@@ -445,6 +451,9 @@ impl WinRestApp {
         }
         if self.tab == Tab::Network {
             self.network.reload();
+        }
+        if self.tab == Tab::Viewer {
+            self.viewer_registered = crate::viewer::associations::is_enabled();
         }
         if self.tab == Tab::Tools {
             self.feature_states = None;
@@ -1177,6 +1186,7 @@ impl WinRestApp {
             Tab::Optimize => self.refresh_optimize(),
             Tab::Battery => self.refresh_battery(),
             Tab::Tools => self.refresh_tools(),
+            Tab::Viewer => self.viewer_registered = crate::viewer::associations::is_enabled(),
             _ => {}
         }
         if tab == Tab::Network {
@@ -2733,6 +2743,7 @@ impl Render for WinRestApp {
             Tab::Volume => self.render_volume_page(t, cx),
             Tab::Display => self.render_display_page(t, cx),
             Tab::Network => self.render_network_page(t, cx),
+            Tab::Viewer => self.render_viewer_page(t, cx),
             Tab::Settings => self.render_settings_page(t, cx),
             Tab::Optimize => self.render_optimize_page(t, cx),
             Tab::Battery => self.render_battery_page(t, cx),

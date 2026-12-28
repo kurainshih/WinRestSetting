@@ -182,6 +182,16 @@ pub enum Glyph {
     Controller,
     Device,
     Equalizer,
+    Picture,
+    Folder,
+    ChevronLeft,
+    ZoomIn,
+    ZoomOut,
+    Rotate,
+    Fit,
+    Thumbnails,
+    FullScreen,
+    ExitFullScreen,
 }
 
 impl Glyph {
@@ -221,6 +231,16 @@ impl Glyph {
                 Glyph::Controller => "\u{E7FC}",
                 Glyph::Device => "\u{E772}",
                 Glyph::Equalizer => "\u{E9E9}",
+                Glyph::Picture => "\u{E8B9}",
+                Glyph::Folder => "\u{E8B7}",
+                Glyph::ChevronLeft => "\u{E76B}",
+                Glyph::ZoomIn => "\u{E8A3}",
+                Glyph::ZoomOut => "\u{E71F}",
+                Glyph::Rotate => "\u{E7AD}",
+                Glyph::Fit => "\u{E9A6}",
+                Glyph::Thumbnails => "\u{E8A9}",
+                Glyph::FullScreen => "\u{E740}",
+                Glyph::ExitFullScreen => "\u{E73F}",
             }
         } else {
             match self {
@@ -254,6 +274,16 @@ impl Glyph {
                 Glyph::Headphone => "∩",
                 Glyph::Device => "◻",
                 Glyph::Equalizer => "≋",
+                Glyph::Picture => "▨",
+                Glyph::Folder => "🗀",
+                Glyph::ChevronLeft => "‹",
+                Glyph::ZoomIn => "+",
+                Glyph::ZoomOut => "−",
+                Glyph::Rotate => "↻",
+                Glyph::Fit => "⛶",
+                Glyph::Thumbnails => "▦",
+                Glyph::FullScreen => "⤢",
+                Glyph::ExitFullScreen => "⤡",
             }
         }
     }
