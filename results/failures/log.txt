@@ -1,0 +1,73 @@
+display {X=0,Y=0,Width=1024,Height=768}  Microsoft Windows Server 2025 Datacenter
+--- 內容被改過
+PASS 內容被改過：按得到更新
+PASS 內容被改過：原本的程式還在執行
+PASS 內容被改過：exe 沒有變
+PASS 內容被改過：沒有多出檔案（WinRestSetting-v0.18.0-windows-x64.exe）
+PASS 內容被改過：沒有留下更新紀錄
+--- 下載到一半斷線
+PASS 下載到一半斷線：按得到更新
+PASS 下載到一半斷線：原本的程式還在執行
+PASS 下載到一半斷線：exe 沒有變
+PASS 下載到一半斷線：沒有多出檔案（WinRestSetting-v0.18.0-windows-x64.exe）
+PASS 下載到一半斷線：沒有留下更新紀錄
+--- 檔案不是程式
+PASS 檔案不是程式：按得到更新
+PASS 檔案不是程式：原本的程式還在執行
+PASS 檔案不是程式：exe 沒有變
+FAIL 檔案不是程式：沒有多出檔案（WinRestSetting-v0.18.0-windows-x64.exe, WinRestSetting.update.exe）
+PASS 檔案不是程式：沒有留下更新紀錄
+--- 版本號不符
+PASS 版本號不符：按得到更新
+PASS 版本號不符：原本的程式還在執行
+PASS 版本號不符：exe 沒有變
+PASS 版本號不符：沒有多出檔案（WinRestSetting-v0.18.0-windows-x64.exe）
+PASS 版本號不符：沒有留下更新紀錄
+--- exe 被別的程式鎖住（換檔失敗）
+PASS 鎖住：原本的程式還在執行
+PASS 鎖住：exe 沒有變
+PASS 鎖住：沒有多出檔案（WinRestSetting.exe）
+PASS 鎖住：沒有留下更新紀錄
+--- 資料夾不能寫入
+PASS 不能寫入：原本的程式還在執行
+PASS 不能寫入：exe 沒有變
+PASS 不能寫入：沒有多出檔案（WinRestSetting.exe）
+PASS 不能寫入：沒有留下更新紀錄
+--- 下載到一半被強制結束，再重新打開
+after kill: WinRestSetting.exe, WinRestSetting.update.exe
+PASS 強制結束後重開：原本的程式還在執行
+PASS 強制結束後重開：exe 沒有變
+PASS 強制結束後重開：沒有多出檔案（WinRestSetting.exe）
+PASS 強制結束後重開：沒有留下更新紀錄
+--- 查詢次數用完
+PASS 次數用完：原本的程式還在執行
+PASS 次數用完：exe 沒有變
+PASS 次數用完：沒有多出檔案（WinRestSetting.exe）
+PASS 次數用完：沒有留下更新紀錄
+--- 沒有網路
+PASS 沒有網路：原本的程式還在執行
+PASS 沒有網路：exe 沒有變
+PASS 沒有網路：沒有多出檔案（WinRestSetting.exe）
+PASS 沒有網路：沒有留下更新紀錄
+--- server.log
+corrupt api.github.com "GET /repos/kurainshih/WinRestSetting/releases/latest HTTP/1.1" 200 -
+corrupt github.com "GET /kurainshih/WinRestSetting/releases/download/v0.19.0/WinRestSetting-v0.19.0-windows-x64.exe HTTP/1.1" 302 -
+corrupt api.github.com "GET /cdn/file HTTP/1.1" 200 -
+truncate api.github.com "GET /repos/kurainshih/WinRestSetting/releases/latest HTTP/1.1" 200 -
+truncate github.com "GET /kurainshih/WinRestSetting/releases/download/v0.19.0/WinRestSetting-v0.19.0-windows-x64.exe HTTP/1.1" 302 -
+truncate api.github.com "GET /cdn/file HTTP/1.1" 200 -
+garbage api.github.com "GET /repos/kurainshih/WinRestSetting/releases/latest HTTP/1.1" 200 -
+garbage github.com "GET /kurainshih/WinRestSetting/releases/download/v0.19.0/WinRestSetting-v0.19.0-windows-x64.exe HTTP/1.1" 302 -
+garbage api.github.com "GET /cdn/file HTTP/1.1" 200 -
+wrongversion api.github.com "GET /repos/kurainshih/WinRestSetting/releases/latest HTTP/1.1" 200 -
+wrongversion github.com "GET /kurainshih/WinRestSetting/releases/download/v0.20.0/WinRestSetting-v0.20.0-windows-x64.exe HTTP/1.1" 302 -
+wrongversion api.github.com "GET /cdn/file HTTP/1.1" 200 -
+ok api.github.com "GET /repos/kurainshih/WinRestSetting/releases/latest HTTP/1.1" 200 -
+ok github.com "GET /kurainshih/WinRestSetting/releases/download/v0.19.0/WinRestSetting-v0.19.0-windows-x64.exe HTTP/1.1" 302 -
+ok api.github.com "GET /cdn/file HTTP/1.1" 200 -
+ok api.github.com "GET /repos/kurainshih/WinRestSetting/releases/latest HTTP/1.1" 200 -
+slow api.github.com "GET /repos/kurainshih/WinRestSetting/releases/latest HTTP/1.1" 200 -
+slow github.com "GET /kurainshih/WinRestSetting/releases/download/v0.19.0/WinRestSetting-v0.19.0-windows-x64.exe HTTP/1.1" 302 -
+slow api.github.com "GET /cdn/file HTTP/1.1" 200 -
+ratelimit api.github.com "GET /repos/kurainshih/WinRestSetting/releases/latest HTTP/1.1" 403 -
+RESULT: FAIL
