@@ -17,12 +17,10 @@
 //!
 //! 模組：`packet` 解析標頭、`shaper` 限速、`core` 歸屬與判斷（這三個是純邏輯）、
 //! `helper` 協定與 helper 進入點、`driver` 驅動檔、`windivert`／`engine`／`sockets`／
-//! `pipe`／`http` 是 Windows 實作。
+//! `pipe` 是 Windows 實作。
 
 #[cfg(windows)]
 mod engine;
-#[cfg(windows)]
-mod http;
 #[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
@@ -46,6 +44,8 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, mpsc};
 
 use serde::{Deserialize, Serialize};
+
+pub use driver::sha256_hex;
 
 /// 對應不到程式的流量。
 pub const UNKNOWN: &str = "<unknown>";

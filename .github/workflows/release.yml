@@ -17,6 +17,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # 直接更新會核對新版自己回報的版本號，跟 tag 不同就不會換上去。
+      - name: Check tag matches Cargo.toml
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          if [ "$TAG" != "$version" ]; then
+            echo "::error::tag 是 $TAG，但 Cargo.toml 是 $version"
+            exit 1
+          fi
       - name: Build Windows exe
         run: cargo build --release --target x86_64-pc-windows-msvc
       - name: Rename exe
@@ -32,6 +43,7 @@ jobs:
             WinRestSetting ${{ inputs.tag }} — Windows x64 exe。
 
             下載 `WinRestSetting-${{ inputs.tag }}-windows-x64.exe` 直接執行即可，不需安裝。
+            v0.18.0 以後的版本可以在右鍵選單「關於…」直接更新，不用手動下載。
             啟動後常駐系統匣；第一次使用建議先建立系統還原點（最佳化／自訂分頁第一次套用前會提醒）。
 
             已知事項：

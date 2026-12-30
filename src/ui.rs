@@ -1,6 +1,6 @@
 //! GPUI 主視窗（v0.14 起改成 Windows 11「設定」App 的版面）。
 //!
-//! - 左側導覽清單：音量、螢幕亮度、網路、看圖、設定、最佳化、裝置電量、工具（圖示＋文字，
+//! - 左側導覽清單：音量、螢幕亮度、網路、看圖、設定、最佳化、裝置電量、工具、關於（圖示＋文字，
 //!   選取項目有淡底色與強調色指示條），最下面是「隱藏到系統匣」。
 //! - 右側：頁面標題（最佳化的子頁面用麵包屑「最佳化 › 桌面」）、右上角「重新整理」，
 //!   下面是群組標題＋圓角卡片列；可展開的卡片（程式／螢幕細部設定、亮度排程、
@@ -13,6 +13,7 @@
 //! 以前是用「視窗寬度減固定邊距」推算軌道位置，版面一改就對不準；改成量實際 bounds
 //! 之後，滑桿放在卡片右邊、頁面捲動都不受影響。
 
+mod about;
 mod network;
 mod viewer;
 
@@ -47,10 +48,11 @@ pub enum Tab {
     Optimize,
     Battery,
     Tools,
+    About,
 }
 
 /// 左側導覽清單：分頁、圖示、名稱。
-const NAV_ITEMS: [(Tab, Glyph, &str); 8] = [
+const NAV_ITEMS: [(Tab, Glyph, &str); 9] = [
     (Tab::Volume, Glyph::Volume, "音量"),
     (Tab::Display, Glyph::Brightness, "螢幕亮度"),
     (Tab::Network, Glyph::Globe, "網路"),
@@ -59,6 +61,7 @@ const NAV_ITEMS: [(Tab, Glyph, &str); 8] = [
     (Tab::Optimize, Glyph::Speed, "最佳化"),
     (Tab::Battery, Glyph::Battery, "裝置電量"),
     (Tab::Tools, Glyph::Repair, "工具"),
+    (Tab::About, Glyph::Info, "關於"),
 ];
 
 fn tab_title(tab: Tab) -> &'static str {
@@ -1187,6 +1190,7 @@ impl WinRestApp {
             Tab::Battery => self.refresh_battery(),
             Tab::Tools => self.refresh_tools(),
             Tab::Viewer => self.viewer_registered = crate::viewer::associations::is_enabled(),
+            Tab::About => self.open_about(),
             _ => {}
         }
         if tab == Tab::Network {
@@ -1519,14 +1523,17 @@ impl WinRestApp {
             .pt(px(28.))
             .pb(px(12.))
             .child(div().flex_1().min_w_0().child(title))
-            .child(self.button(
-                t,
-                cx,
-                "refresh".to_string(),
-                "重新整理",
-                ButtonKind::Standard,
-                |this| this.refresh(),
-            ))
+            // 「關於」頁有自己的「檢查更新」。
+            .when(self.tab != Tab::About, |header| {
+                header.child(self.button(
+                    t,
+                    cx,
+                    "refresh".to_string(),
+                    "重新整理",
+                    ButtonKind::Standard,
+                    |this| this.refresh(),
+                ))
+            })
     }
 
     // ---------- 音量 ----------
@@ -2748,6 +2755,7 @@ impl Render for WinRestApp {
             Tab::Optimize => self.render_optimize_page(t, cx),
             Tab::Battery => self.render_battery_page(t, cx),
             Tab::Tools => self.render_tools_page(t, cx),
+            Tab::About => self.render_about_page(t, cx),
         };
         // 每個頁面（含最佳化子頁面）各自一個捲動位置。
         let scroll_id = format!("page-{:?}-{:?}", self.tab, self.opt_page);

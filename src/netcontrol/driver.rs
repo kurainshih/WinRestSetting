@@ -36,7 +36,7 @@ const FILES: [(&str, &str, &str); 2] = [
 ];
 pub const DLL_NAME: &str = "WinDivert.dll";
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -98,7 +98,7 @@ pub fn find_zip() -> Option<PathBuf> {
 /// 從官方 release 下載 zip，驗證後存進暫存資料夾。
 #[cfg(windows)]
 pub fn download() -> Result<PathBuf, String> {
-    let bytes = super::http::get(ZIP_HOST, ZIP_PATH, 4 * 1024 * 1024)
+    let bytes = crate::http::get(ZIP_HOST, ZIP_PATH, 4 * 1024 * 1024, |_| true)
         .map_err(|e| format!("下載 WinDivert 失敗：{e}"))?;
     if sha256_hex(&bytes) != ZIP_SHA256 {
         return Err("下載的 WinDivert 內容不對（檢查碼不符），沒有使用。".to_string());

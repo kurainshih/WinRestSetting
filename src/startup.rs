@@ -4,7 +4,8 @@
 //! 值名稱 `WinRestSetting`，值是目前執行檔的完整路徑。
 //! 登出／重開機後 Windows 會自動執行這個路徑的程式。
 //!
-//! 注意：路徑是啟用當下的執行檔位置，搬移執行檔後要重新啟用一次。
+//! 注意：路徑是啟用當下的執行檔位置，自己搬移或改名執行檔後要重新啟用一次
+//! （「關於」頁的直接更新會自己改好）。
 
 #[cfg(windows)]
 use winreg::RegKey;
@@ -43,6 +44,21 @@ pub fn is_enabled() -> bool {
     {
         false
     }
+}
+
+/// 執行檔從 `old` 換成現在這個位置（直接更新後檔名變了）：開機啟動有開就跟著改。
+pub fn follow_rename(old: &std::path::Path) -> Result<(), String> {
+    #[cfg(windows)]
+    if let Ok(run) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(RUN_KEY)
+        && let Ok(value) = run.get_value::<String, _>(VALUE_NAME)
+        && old
+            .to_str()
+            .is_some_and(|old| value.trim().trim_matches('"').eq_ignore_ascii_case(old))
+    {
+        return set_enabled(true);
+    }
+    let _ = old;
+    Ok(())
 }
 
 /// 啟用或停用開機啟動。失敗時回傳原因字串。
