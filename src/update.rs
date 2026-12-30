@@ -151,6 +151,10 @@ fn verify(release: &Release, bytes: &[u8]) -> Result<(), String> {
     if sha256_hex(bytes) != release.sha256 {
         return Err("下載的檔案跟 GitHub 登記的檢查碼不符，沒有使用。".to_string());
     }
+    // 不是 Windows 程式的話，試跑時 Windows 會自己跳出看不懂的錯誤視窗。
+    if !bytes.starts_with(b"MZ") {
+        return Err("下載的檔案不是 Windows 程式，沒有使用。".to_string());
+    }
     Ok(())
 }
 
@@ -227,13 +231,13 @@ impl Plan {
     /// 把新版換上去。失敗時舊版一定還在原本的位置。
     fn swap(&self) -> Result<(), String> {
         if self.keeps_name() {
-            rename(&self.current, &self.old).map_err(|e| format!("舊檔沒辦法改名（{e}）。"))?;
+            rename(&self.current, &self.old).map_err(|e| describe_swap_error(&e))?;
         }
         if let Err(e) = rename(&self.staged, &self.target) {
             if self.keeps_name() {
                 let _ = rename(&self.old, &self.current);
             }
-            return Err(format!("新檔沒辦法換上去（{e}）。"));
+            return Err(describe_swap_error(&e));
         }
         Ok(())
     }
@@ -246,6 +250,16 @@ impl Plan {
         } else {
             let _ = std::fs::remove_file(&self.target);
         }
+    }
+}
+
+fn describe_swap_error(error: &std::io::Error) -> String {
+    match error.raw_os_error() {
+        // ERROR_ACCESS_DENIED、ERROR_SHARING_VIOLATION
+        Some(5 | 32) if cfg!(windows) => {
+            "程式檔正被其他軟體使用（可能是防毒軟體在掃描），換不上去，請晚一點再試。".to_string()
+        }
+        _ => format!("程式檔換不上去（{error}）。"),
     }
 }
 
@@ -689,7 +703,7 @@ mod tests {
         .into_bytes()
     }
 
-    const HELLO: &str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+    const EXE_SHA: &str = "2b8f278dcd32271e1fb928841600b75cf0f60df38c76ba49d92e62920d4a6f93";
 
     #[test]
     fn versions_compare_by_number() {
@@ -716,7 +730,7 @@ mod tests {
     #[test]
     fn only_newer_complete_releases_count() {
         let current = version("0.18.0");
-        let digest = format!("\"sha256:{HELLO}\"");
+        let digest = format!("\"sha256:{EXE_SHA}\"");
         let name = "WinRestSetting-v0.19.0-windows-x64.exe";
         let found = newer_release(&api("v0.19.0", name, &digest), current).unwrap();
         assert_eq!(
@@ -724,7 +738,7 @@ mod tests {
             Some(Release {
                 version: version("0.19.0"),
                 size: 5,
-                sha256: HELLO.to_string()
+                sha256: EXE_SHA.to_string()
             })
         );
         // 一樣、比較舊：不是新版（也不管它的檔案）。
@@ -744,11 +758,16 @@ mod tests {
         let release = Release {
             version: version("0.19.0"),
             size: 5,
-            sha256: HELLO.to_string(),
+            sha256: EXE_SHA.to_string(),
         };
-        assert_eq!(verify(&release, b"hello"), Ok(()));
-        assert!(verify(&release, b"hell").is_err());
-        assert!(verify(&release, b"hallo").is_err());
+        assert_eq!(verify(&release, b"MZ..!"), Ok(()));
+        assert!(verify(&release, b"MZ..").is_err());
+        assert!(verify(&release, b"MZ..?").is_err());
+        let text = Release {
+            sha256: sha256_hex(b"hello"),
+            ..release
+        };
+        assert!(verify(&text, b"hello").is_err());
     }
 
     #[test]

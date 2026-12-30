@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { suite: [flow, failures, real] }
+      matrix: { suite: [flow, failures, monitor, real] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

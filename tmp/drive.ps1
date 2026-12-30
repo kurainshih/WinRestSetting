@@ -20,6 +20,7 @@ public class W{
  static P Add(List<string> o,uint pid){return (h,l)=>{uint p;GetWindowThreadProcessId(h,out p);if(p==pid&&IsWindowVisible(h)){R r;GetWindowRect(h,out r);var s=new StringBuilder(300);GetWindowText(h,s,300);o.Add(r.l+"|"+r.t+"|"+(r.r-r.l)+"|"+(r.b-r.t)+"|"+s);}return true;};}
  public static List<string> Top(uint pid){var o=new List<string>();EnumWindows(Add(o,pid),IntPtr.Zero);return o;}
  public static List<string> Bar(uint pid){var o=new List<string>();EnumChildWindows(FindWindow("Shell_TrayWnd",null),Add(o,pid),IntPtr.Zero);return o;}
+ public static void Move(int x,int y){SetCursorPos(x,y);}
  public static void Click(int x,int y,bool right){SetCursorPos(x,y);System.Threading.Thread.Sleep(250);mouse_event(right?8u:2u,0,0,0,UIntPtr.Zero);System.Threading.Thread.Sleep(60);mouse_event(right?16u:4u,0,0,0,UIntPtr.Zero);}
 }
 "@
@@ -27,6 +28,7 @@ public class W{
 Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize AppsUseLightTheme 0 -Type DWord
 $srv="$pwd\srv"; $hosts="$env:SystemRoot\System32\drivers\etc\hosts"
 $run='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; $state="$env:APPDATA\WinRestSetting"
+if(-not (Test-Path $run)){ New-Item $run -Force | Out-Null }
 function Grab(){ $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0,0,0,0,$i.Size); $g.Dispose(); $i }
 function Shot($n){ $i=Grab; $i.Save("$out\$n.png"); $i.Dispose() }
 function Mode($m){ [IO.File]::WriteAllText("$srv\mode.txt",$m) }
@@ -45,7 +47,7 @@ function About(){ $r=[W]::Bar([uint32]$script:p.Id)[0].Split('|') | % { $_ }; $x
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); [void](Until 10 { [W]::Top([uint32]$script:p.Id) | ? { $_ -like '*|WinRestSetting' } }) }
 # 找畫面上強調色（#4cc2ff）的大按鈕
 function Accent(){ $i=Grab; $hit=$null; for($y=60;$y -lt $i.Height-60 -and -not $hit;$y+=6){ $n=0; for($x=$i.Width-1;$x -gt 500;$x-=4){ $c=$i.GetPixel($x,$y); if([Math]::Abs($c.R-0x4c) -lt 6 -and [Math]::Abs($c.G-0xc2) -lt 6 -and $c.B -gt 0xf8){$n++; $last=$x} }; if($n -ge 14 -and $n -le 40){ $hit=@(($last+$n*2),($y+14)) } }; $i.Dispose(); $hit }
-function ClickUpdate(){ $script:btn=$null; [void](Until 15 { $script:btn=Accent; $script:btn }); if($script:btn){ if($args[0]){ Shot $args[0] }; [W]::Click($script:btn[0],$script:btn[1],$false) }; [bool]$script:btn }
+function ClickUpdate(){ $script:btn=$null; [W]::Move(600,20); Start-Sleep -Milliseconds 400; [void](Until 15 { $script:btn=Accent; $script:btn }); if($script:btn){ if($args[0]){ Shot $args[0] }; [W]::Click($script:btn[0],$script:btn[1],$false) }; [bool]$script:btn }
 function Still($label){ Check "$label：原本的程式還在執行" (-not $script:p.HasExited); Check "$label：exe 沒有變" ((Test-Path $script:exe) -and (Sha $script:exe) -eq $script:before); $f=@(Get-ChildItem $script:dir -Force | % Name); Check "$label：沒有多出檔案（$($f -join ', ')）" ($f.Count -eq 1); Check "$label：沒有留下更新紀錄" (-not (Test-Path "$state\update.json")) }
 function FakeGitHub(){
   New-Item -ItemType Directory -Force $srv | Out-Null; Copy-Item "$bin\new.exe" "$srv\new.exe"; Mode 'ok'
@@ -101,6 +103,16 @@ if($suite -eq 'failures'){
   Setup 'WinRestSetting.exe'; Mode 'ratelimit'; Launch; About; Start-Sleep 3; Shot 'x-ratelimit'; Still '次數用完'
   '--- 沒有網路'
   Stop-Process -Id $server.Id -Force; Setup 'WinRestSetting.exe'; Launch; About; Start-Sleep 6; Shot 'x-offline'; Still '沒有網路'
+}
+if($suite -eq 'monitor'){
+  $zip='WinDivert-2.2.2-A.zip'; Invoke-WebRequest "https://github.com/basil00/WinDivert/releases/download/v2.2.2/$zip" -OutFile $zip
+  FakeGitHub; Mode 'ok'; Setup 'WinRestSetting.exe'
+  New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\WinRestSetting" | Out-Null; Copy-Item $zip "$env:LOCALAPPDATA\WinRestSetting\"
+  Launch; About; [W]::Click(98,198,$false); Start-Sleep 2; Shot 'm1-network'; [W]::Click(909,331,$false)
+  Check '流量監看的 helper 啟動了' (Until 15 { (Get-CimInstance Win32_Process | ? { $_.CommandLine -like '*--netctl*' -and $_.ExecutablePath -eq $exe }) }); Start-Sleep 3; Shot 'm2-monitoring'
+  [W]::Click(98,440,$false); Start-Sleep 2; Check '監看中按得到更新' (ClickUpdate 'm3-available')
+  Check '舊版自己結束' (Until 40 { $p.HasExited }); Check '舊的 helper 也結束' (Until 10 { -not (Get-CimInstance Win32_Process | ? { $_.CommandLine -like '*--netctl*' }) }); Start-Sleep 4; Shot 'm4-updated'
+  Check '新版啟動' ((Mains).Count -eq 1 -and (Sha $exe) -eq (Sha "$bin\new.exe")); Check '舊檔刪除' (Until 25 { @(Get-ChildItem $dir).Count -eq 1 })
 }
 if($suite -eq 'real'){
   '--- 真的 GitHub：0.18.0 應該是最新版'
