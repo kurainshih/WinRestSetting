@@ -22,6 +22,10 @@ public class W{
  public static List<string> Bar(uint pid){var o=new List<string>();EnumChildWindows(FindWindow("Shell_TrayWnd",null),(h,l)=>{uint p;GetWindowThreadProcessId(h,out p);if(p==pid&&IsWindowVisible(h)){R r;GetWindowRect(h,out r);if(r.r>r.l)o.Add(r.l+"|"+r.t+"|"+(r.r-r.l)+"|"+(r.b-r.t));}return true;},IntPtr.Zero);return o;}
  // 我們的面板：寬 360 上下的頂層視窗
  public static string Panel(uint pid){string o="";EnumWindows((h,l)=>{uint p;GetWindowThreadProcessId(h,out p);if(p==pid&&IsWindowVisible(h)){R r;GetWindowRect(h,out r);if(r.r-r.l>300&&r.b-r.t>60)o+="["+h+" "+(r.r-r.l)+"x"+(r.b-r.t)+"]";}return true;},IntPtr.Zero);return o;}
+ [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a,uint b,bool on);
+ [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+ public static void Steal(){uint p;IntPtr n=FindWindow("Notepad",null);uint t=GetWindowThreadProcessId(GetForegroundWindow(),out p),me=GetCurrentThreadId();Mark("steal");AttachThreadInput(me,t,true);SetForegroundWindow(n);AttachThreadInput(me,t,false);Mark("stolen -> "+Cls(GetForegroundWindow()));}
  static Stopwatch sw=new Stopwatch();static List<string> log=new List<string>();static volatile bool on;static Thread t;
  public static void Mark(string s){lock(log)log.Add("      "+sw.ElapsedMilliseconds.ToString().PadLeft(6)+" ms  "+s);}
  public static void Start(uint pid){log.Clear();sw.Restart();on=true;t=new Thread(()=>{string lf=null,lp=null;while(on){IntPtr f=GetForegroundWindow();uint p;GetWindowThreadProcessId(f,out p);string n="-";try{n=Process.GetProcessById((int)p).ProcessName;}catch{}string a="foreground "+n+" "+Cls(f)+" "+f;if(a!=lf){Mark(a);lf=a;}string b=Panel(pid);if(b!=lp){Mark("panel "+(b==""?"none":b));lp=b;}Thread.Sleep(2);}});t.Start();}
@@ -71,6 +75,11 @@ foreach($n in '音量','螢幕亮度'){ foreach($i in 1,2){
   Esc; App; [W]::Click(805,744,60); Start-Sleep 1; $b=Icon $n; "icon $n at $b"; Shot "tray-1"; if(-not $b){ $failed=$true; continue }
   [W]::Start([uint32]$p.Id); [W]::Click($b[0],$b[1],60); Start-Sleep 2; $ok=Up; Shot "tray-2-$i"; $log=[W]::Stop(); Check "tray $n : panel stays open" $ok; $log
   [W]::Start([uint32]$p.Id); [W]::Click(140,450,60); Start-Sleep 1; $now=Up; $log=[W]::Stop(); Check "tray $n : click outside then closes" ($ok -and -not $now); $log
+}}}
+if($suite -eq 'steal'){ foreach($k in 'volume','display','speed'){ foreach($d in 60,300,700,1600){
+  Esc; App; $b=Btn $k; [W]::Start([uint32]$p.Id); [W]::Click($b[0],$b[1],60); Start-Sleep -Milliseconds $d; [W]::Steal(); Start-Sleep 1; $ok=Up; $log=[W]::Stop()
+  if($d -lt 1000){ Check "$k : focus stolen after $d ms, panel stays" $ok } else { Check "$k : focus taken after $d ms, panel closes" (-not $ok) }; $log
+  if($d -lt 1000){ [W]::Click(140,450,60); Start-Sleep -Milliseconds 800; Check "$k : click outside then closes" ($ok -and -not (Up)) }
 }}}
 if($suite -eq 'close'){
 foreach($f in 'none','sound'){ foreach($k in 'volume','display','speed'){ foreach($settle in 1500,250){

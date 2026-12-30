@@ -8,7 +8,7 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 40
-    strategy: { matrix: { which: [before, after] } }
+    strategy: { matrix: { which: [after] } }
     env:
       CARGO_PROFILE_RELEASE_LTO: "off"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { which: [before, after], suite: [open, close, tray] }
+      matrix: { which: [after], suite: [open, close, tray, steal] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

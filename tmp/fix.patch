@@ -1,5 +1,5 @@
 diff --git a/src/flyout.rs b/src/flyout.rs
-index 5b4fc09..26035c0 100644
+index 5b4fc09..57d16ef 100644
 --- a/src/flyout.rs
 +++ b/src/flyout.rs
 @@ -6,6 +6,7 @@
@@ -46,8 +46,8 @@ index 5b4fc09..26035c0 100644
 +/// 分辨「使用者點了別的地方」與「焦點被 Windows 自己的跳窗搶回去」。
 +///
 +/// Windows 的跳窗（例如「^」）還開著時點我們的按鈕，面板先拿到前景，那個跳窗十幾毫秒後
-+/// 又把前景搶回去。以前這樣也當成「點了別的地方」，面板閃一下就收掉，而且跳窗還開著，
-+/// 再點也一樣。
++/// 可能又把前景搶回去。以前這樣也當成「點了別的地方」，面板閃一下就收掉。
++/// `native::bring_to_front` 已經避開最常見的原因，這裡是保險。
 +#[cfg(any(windows, test))]
 +#[derive(Default)]
 +struct FocusWatch {
@@ -157,7 +157,7 @@ index 5b4fc09..26035c0 100644
      };
  
      use super::SCREEN_MARGIN;
-@@ -2090,10 +2202,88 @@ mod native {
+@@ -2090,10 +2202,90 @@ mod native {
          (inside && [ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM].contains(&edge)).then_some(edge)
      }
  
@@ -238,7 +238,9 @@ index 5b4fc09..26035c0 100644
 +
 +    /// 把面板帶到前景，它才會在點別處時失去焦點而收起。使用者剛點了我們的按鈕或匣圖示，
 +    /// Windows 通常直接允許；不允許時才暫時把輸入佇列接到前景執行緒再試一次
-+    /// （接上去會打亂兩邊的焦點紀錄，能不用就不用）。
++    ///
++    /// 能不接就不接：接上去之後兩邊共用焦點狀態，還開著的 Windows 跳窗會馬上把前景搶回去
++    /// （面板閃一下就收掉），有時面板還會收不到失去焦點的通知（點外面收不起來）。
      unsafe fn bring_to_front(hwnd: HWND) {
          unsafe {
 +            if GetForegroundWindow() == hwnd {
@@ -248,7 +250,7 @@ index 5b4fc09..26035c0 100644
              let foreground = GetForegroundWindow();
              if foreground == hwnd {
                  return;
-@@ -2104,8 +2294,6 @@ mod native {
+@@ -2104,8 +2296,6 @@ mod native {
                  let _ = AttachThreadInput(current_thread, foreground_thread, true);
                  let _ = SetForegroundWindow(hwnd);
                  let _ = AttachThreadInput(current_thread, foreground_thread, false);
@@ -257,7 +259,7 @@ index 5b4fc09..26035c0 100644
              }
          }
      }
-@@ -2126,6 +2314,42 @@ mod tests {
+@@ -2126,6 +2316,42 @@ mod tests {
          assert!((fraction_from_x(px(middle), width) - 0.5).abs() < 1e-4);
      }
  
