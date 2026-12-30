@@ -25,32 +25,32 @@ PASS sound/speed/1500 : same button closes (was open: True)
 PASS sound/speed/250 : click outside closes (was open: True)
 PASS sound/speed/250 : same button closes (was open: True)
 PASS volume -> display : switches
-           0 ms  foreground after Zed::Window 262674
-           0 ms  panel [262674 376x241]
-         203 ms  mouse down 774,744
-         235 ms  foreground after  0
-         236 ms  panel none
-         283 ms  mouse up
-         409 ms  foreground after Zed::Window 328210
-         410 ms  panel [328210 376x165]
-PASS display -> speed : switches
-           0 ms  foreground after Zed::Window 393746
-           0 ms  panel [393746 376x165]
-         201 ms  mouse down 671,744
+           0 ms  foreground after Zed::Window 458850
+           0 ms  panel [458850 376x241]
+         201 ms  mouse down 774,744
          233 ms  foreground after  0
          233 ms  panel none
+         281 ms  mouse up
+         407 ms  foreground after Zed::Window 524386
+         407 ms  panel [524386 376x165]
+PASS display -> speed : switches
+           0 ms  foreground after Zed::Window 589922
+           0 ms  panel [589922 376x165]
+         201 ms  mouse down 671,744
+         221 ms  foreground after  0
+         233 ms  panel none
          279 ms  mouse up
-         297 ms  foreground after Zed::Window 459282
-         297 ms  panel [459282 376x576]
+         296 ms  foreground after Zed::Window 655458
+         296 ms  panel [655458 376x528]
 PASS Esc closes
 PASS opening the Windows sound menu closes the panel
-           0 ms  foreground after Zed::Window 590354
-           0 ms  panel [590354 376x241]
+           0 ms  foreground after Zed::Window 786530
+           0 ms  panel [786530 376x241]
          201 ms  mouse down 894,744
-         221 ms  foreground explorer Shell_TrayWnd 196740
+         221 ms  foreground explorer Shell_TrayWnd 262160
          233 ms  panel none
          281 ms  mouse up
-         297 ms  foreground ShellHost ControlCenterWindow 131136
+         285 ms  foreground ShellHost ControlCenterWindow 196708
 PASS Alt+Tab closes
 PASS app still running
 RESULT: PASS
