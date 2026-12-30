@@ -1,0 +1,144 @@
+diff --git a/src/flyout.rs b/src/flyout.rs
+index 5b4fc09..310ae38 100644
+--- a/src/flyout.rs
++++ b/src/flyout.rs
+@@ -6,6 +6,7 @@
+ //! - 面板貼在工作列旁（工作列在下就出現在右下角、在左就出現在左下角…），
+ //!   出現在被點的匣圖示所在的那台螢幕上。
+ //! - 點面板以外的地方（面板失去焦點）或按 Esc 就收起來；再點一次同一個圖示也會收起。
++//!   Windows 自己的跳窗收起時會把焦點搶回去，那不算點了別的地方（`keep_after_focus_loss`）。
+ //! - 面板沒有標題列、不佔工作列按鈕（GPUI 的 `WindowKind::PopUp`＝
+ //!   `WS_EX_TOOLWINDOW | WS_EX_TOPMOST`），背景是壓克力模糊，Win11 圓角。
+ //!
+@@ -83,6 +84,11 @@ const REFRESH_INTERVAL: Duration = Duration::from_millis(1000);
+ /// 面板因失去焦點收起後，這段時間內的同一個圖示點擊視為「收起」而不是「再打開」：
+ /// 點匣圖示時面板會先失去焦點（滑鼠按下）才收到點擊（滑鼠放開）。
+ const REOPEN_GUARD: Duration = Duration::from_millis(400);
++/// 面板剛拿到焦點的這段時間內，沒有人按滑鼠焦點卻不見了，就是被 Windows 自己的跳窗
++/// 搶回去的：音量選單、「^」等跳窗收起來時會再拿一次前景，見 `keep_after_focus_loss`。
++const SETTLE_TIME: Duration = Duration::from_millis(1000);
++/// 上面那段時間內最多搶回幾次焦點，免得跟別的視窗一直互搶。
++const MAX_RETAKES: u32 = 5;
+ /// 滑鼠滾輪一格調多少（%），跟 EarTrumpet 一樣是 2。
+ const WHEEL_STEP: f32 = 0.02;
+ 
+@@ -718,6 +724,16 @@ fn dismiss(flyouts: &SharedFlyouts, kind: FlyoutKind, window: &mut Window) {
+     window.remove_window();
+ }
+ 
++/// 面板失去焦點時該不該留著（把焦點拿回來），而不是收起來。
++///
++/// Windows 自己的跳窗開著時點我們的按鈕，面板先拿到前景，那個跳窗十幾毫秒後又把前景
++/// 搶回去。以前這樣也當成「點了別的地方」，面板閃一下就收掉，而且跳窗還開著，
++/// 再點幾次都一樣。使用者真的點別處（或按 Alt+Tab、Win）時 `user_pressed` 會是 true。
++#[cfg_attr(not(windows), allow(dead_code))]
++fn keep_after_focus_loss(since_active: Duration, retakes: u32, user_pressed: bool) -> bool {
++    !user_pressed && since_active < SETTLE_TIME && retakes < MAX_RETAKES
++}
++
+ /// 面板共用的生命週期設定：失去焦點收起、鍵盤焦點（Esc）、定時重讀。
+ fn setup_common<V: 'static>(
+     window: &mut Window,
+@@ -728,10 +744,32 @@ fn setup_common<V: 'static>(
+ ) -> (FocusHandle, Subscription) {
+     let focus = cx.focus_handle();
+     window.focus(&focus, cx);
++    // 清掉「按過」的紀錄（打開面板的那一下），之後查到的才是面板打開後按的。
++    #[cfg(windows)]
++    let _ = native::user_pressed();
++    let mut active_since: Option<Instant> = None;
++    #[cfg(windows)]
++    let mut retakes = 0;
+     let activation = cx.observe_window_activation(window, move |_, window, _| {
+-        if !window.is_window_active() {
+-            dismiss(&flyouts, kind, window);
++        let since = *active_since.get_or_insert_with(Instant::now);
++        if window.is_window_active() {
++            return;
++        }
++        #[cfg(windows)]
++        {
++            // 通知是排隊送來的，輪到這裡時焦點可能已經回來了。
++            if native::is_foreground(window) {
++                return;
++            }
++            if keep_after_focus_loss(since.elapsed(), retakes, native::user_pressed()) {
++                retakes += 1;
++                if native::retake_focus(window) {
++                    return;
++                }
++            }
+         }
++        let _ = since;
++        dismiss(&flyouts, kind, window);
+     });
+     cx.spawn_in(window, async move |this, cx| {
+         loop {
+@@ -1938,6 +1976,10 @@ mod native {
+     };
+     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
++    use windows::Win32::UI::Input::KeyboardAndMouse::{
++        GetAsyncKeyState, VK_LBUTTON, VK_LWIN, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_RWIN,
++        VK_XBUTTON1, VK_XBUTTON2,
++    };
+     use windows::Win32::UI::Shell::{
+         ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETTASKBARPOS, APPBARDATA, SHAppBarMessage,
+     };
+@@ -2090,6 +2132,37 @@ mod native {
+         (inside && [ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM].contains(&edge)).then_some(edge)
+     }
+ 
++    /// 使用者正按著、或上次呼叫之後按過會換視窗的鍵（滑鼠鍵、Alt、Win）。
++    pub fn user_pressed() -> bool {
++        let mut pressed = false;
++        for key in [
++            VK_LBUTTON,
++            VK_RBUTTON,
++            VK_MBUTTON,
++            VK_XBUTTON1,
++            VK_XBUTTON2,
++            VK_MENU,
++            VK_LWIN,
++            VK_RWIN,
++        ] {
++            // 每個鍵都要問過，「按過」的紀錄才會全部清掉；不能一找到就停。
++            pressed |= unsafe { GetAsyncKeyState(i32::from(key.0)) } != 0;
++        }
++        pressed
++    }
++
++    pub fn is_foreground(window: &Window) -> bool {
++        hwnd(window).is_some_and(|hwnd| unsafe { GetForegroundWindow() } == hwnd)
++    }
++
++    /// 把前景拿回來；拿不到就回傳 false（沒有焦點的面板點別處也不會收，不能留著）。
++    pub fn retake_focus(window: &Window) -> bool {
++        if let Some(hwnd) = hwnd(window) {
++            unsafe { bring_to_front(hwnd) };
++        }
++        is_foreground(window)
++    }
++
+     /// 匣圖示點擊後前景在工作列（explorer）上；暫時把輸入佇列接到前景執行緒，
+     /// `SetForegroundWindow` 才一定成功，面板才會在點別處時失去焦點而收起。
+     unsafe fn bring_to_front(hwnd: HWND) {
+@@ -2126,6 +2199,18 @@ mod tests {
+         assert!((fraction_from_x(px(middle), width) - 0.5).abs() < 1e-4);
+     }
+ 
++    #[test]
++    fn focus_loss_right_after_opening_is_not_a_click_outside() {
++        let soon = Duration::from_millis(15);
++        // Windows 的跳窗把前景搶回去：留著。
++        assert!(keep_after_focus_loss(soon, 0, false));
++        // 使用者點了別的地方：馬上收起來，就算面板才剛打開。
++        assert!(!keep_after_focus_loss(soon, 0, true));
++        // 開了一陣子之後失去焦點，或一直搶不贏：收起來。
++        assert!(!keep_after_focus_loss(SETTLE_TIME, 0, false));
++        assert!(!keep_after_focus_loss(soon, MAX_RETAKES, false));
++    }
++
+     #[test]
+     fn initials_and_badge_colors_are_stable() {
+         assert_eq!(initial("spotify.exe"), "S");

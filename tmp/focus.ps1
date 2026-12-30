@@ -1,4 +1,4 @@
-param([string]$exe,[string]$out)
+param([string]$exe,[string]$out,[string]$suite)
 $ErrorActionPreference='Continue'
 if(-not (Test-Path $exe)){ 'no exe, skipped'; exit 0 }
 Add-Type -AssemblyName System.Drawing,System.Windows.Forms
@@ -34,29 +34,44 @@ function Shot($n){ $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=Ne
 function Check($what,$ok){ if($ok){"PASS $what"}else{"FAIL $what"; $script:failed=$true} }
 function Up(){ [W]::Panel([uint32]$p.Id) -ne '' }
 function Esc(){ [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 700 }
-function App(){ [W]::Click(300,250,60); Start-Sleep -Milliseconds 700 }   # 點記事本：關掉所有跳窗，前景是一般程式
-function Btn($k){ $r=[W]::Bar([uint32]$p.Id)[0].Split('|'); $dx=@{speed=20;volume=[int]$r[2]-40;display=[int]$r[2]-12}[$k]; @(([int]$r[0]+$dx),([int]$r[1]+[int]([int]$r[3]/2))) }
+function App(){ [W]::Click(140,450,60); Start-Sleep -Milliseconds 600 }   # 點記事本：關掉所有跳窗，前景是一般程式
+function Btn($k){ $r=$bar; $dx=@{speed=20;volume=[int]$r[2]-40;display=[int]$r[2]-12}[$k]; @(([int]$r[0]+$dx),([int]$r[1]+[int]([int]$r[3]/2))) }
 "display $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)  $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
 Start-Process notepad; Start-Sleep 4
-$p=Start-Process $exe -PassThru; $t=0; while([W]::Bar([uint32]$p.Id).Count -eq 0 -and $t++ -lt 60){ Start-Sleep -Milliseconds 250 }; Start-Sleep 4
-"bar $([W]::Bar([uint32]$p.Id))"
-Shot '00-start'
+if($suite -eq 'tray'){ New-Item -ItemType Directory -Force "$env:APPDATA\WinRestSetting" | Out-Null; [IO.File]::WriteAllText("$env:APPDATA\WinRestSetting\settings.json",'{"net_speed_taskbar":false,"tray_hint_shown":true}') }
+$p=Start-Process $exe -PassThru; $t=0; while([W]::Bar([uint32]$p.Id).Count -eq 0 -and $t++ -lt 30){ Start-Sleep -Milliseconds 250 }; Start-Sleep 4
+$bar=if($suite -ne "tray"){ [W]::Bar([uint32]$p.Id)[0].Split("|") }; "bar $bar"
+Shot "00-$suite"
 $flyouts=[ordered]@{ none=$null; sound=@(894,744); clock=@(950,744); start=@(265,744); overflow=@(805,744) }
-foreach($f in $flyouts.Keys){ foreach($k in 'volume','display','speed'){ foreach($wait in 1500,150){
-  if($f -eq 'none' -and $wait -eq 150){ continue }
-  App
+if($suite -eq 'open'){
+foreach($f in $flyouts.Keys){ foreach($k in 'volume','display','speed'){ foreach($c in @(@(1200,60),@(1200,10),@(100,60))){
+  if($f -eq 'none' -and $c[0] -eq 100){ continue }
+  Esc; App; $b=Btn $k
   [W]::Start([uint32]$p.Id)
-  if($flyouts[$f]){ [W]::Click($flyouts[$f][0],$flyouts[$f][1],60); Start-Sleep -Milliseconds $wait; if($k -eq 'volume' -and $wait -gt 1000){ Shot "$f-1-windows" } }
-  $b=Btn $k; [W]::Click($b[0],$b[1],60); Start-Sleep -Milliseconds 2500
-  $ok=Up; if($wait -gt 1000){ Shot "$f-2-$k" }; $log=[W]::Stop()
-  Check "$f($wait) -> $k : panel stays open" $ok; $log
+  if($flyouts[$f]){ [W]::Click($flyouts[$f][0],$flyouts[$f][1],60); Start-Sleep -Milliseconds $c[0]; if($k -eq 'volume' -and $c[1] -eq 60 -and $c[0] -gt 1000){ Shot "$f-1-windows" } }
+  [W]::Click($b[0],$b[1],$c[1]); Start-Sleep -Milliseconds 1800
+  $ok=Up; if($c[0] -gt 1000 -and $c[1] -eq 60){ Shot "$f-2-$k" }; $log=[W]::Stop()
+  Check "$f(wait $($c[0]), hold $($c[1])) -> $k : panel stays open" $ok; $log
+  if($f -eq 'overflow' -and $c[0] -gt 1000){
+    if(-not $ok){ [W]::Click($b[0],$b[1],60); Start-Sleep 1; Check "$f -> $k : second click opens" (Up) }
+    [W]::Start([uint32]$p.Id); [W]::Click(140,450,60); Start-Sleep 1; $now=Up; $log=[W]::Stop(); Check "$f -> $k : click outside then closes" ($ok -and -not $now); $log
+  }
+}}}}
+if($suite -eq 'tray'){
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+$A=[System.Windows.Automation.AutomationElement]
+function Icon($name){ $w=$A::RootElement.FindFirst('Children',(New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty,'TopLevelWindowForOverflowXamlIsland'))); if(-not $w){ return }; foreach($e in $w.FindAll('Descendants',[System.Windows.Automation.Condition]::TrueCondition)){ if($e.Current.Name -like "$name*"){ $r=$e.Current.BoundingRectangle; if($r.Width -gt 0){ return @([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2)) } } } }
+foreach($n in '音量','螢幕亮度'){ foreach($i in 1,2){
+  Esc; App; [W]::Click(805,744,60); Start-Sleep 1; $b=Icon $n; "icon $n at $b"; Shot "tray-1"; if(-not $b){ $failed=$true; continue }
+  [W]::Start([uint32]$p.Id); [W]::Click($b[0],$b[1],60); Start-Sleep 2; $ok=Up; Shot "tray-2-$i"; $log=[W]::Stop(); Check "tray $n : panel stays open" $ok; $log
+  [W]::Start([uint32]$p.Id); [W]::Click(140,450,60); Start-Sleep 1; $now=Up; $log=[W]::Stop(); Check "tray $n : click outside then closes" ($ok -and -not $now); $log
 }}}
-'--- closing'
+if($suite -eq 'close'){
 foreach($f in 'none','sound'){ foreach($k in 'volume','display','speed'){ foreach($settle in 1500,250){
   App; if($flyouts[$f]){ [W]::Click($flyouts[$f][0],$flyouts[$f][1],60); Start-Sleep 1 }
   $b=Btn $k; [W]::Click($b[0],$b[1],60); Start-Sleep -Milliseconds $settle; $was=Up
-  [W]::Start([uint32]$p.Id); [W]::Click(300,250,60); Start-Sleep -Milliseconds 1200; $now=Up; $log=[W]::Stop()
+  [W]::Start([uint32]$p.Id); [W]::Click(140,450,60); Start-Sleep -Milliseconds 1200; $now=Up; $log=[W]::Stop()
   Check "$f/$k/$settle : click outside closes (was open: $was)" ($was -and -not $now); if(-not $was -or $now){ $log }
   App; if($flyouts[$f]){ [W]::Click($flyouts[$f][0],$flyouts[$f][1],60); Start-Sleep 1 }
   [W]::Click($b[0],$b[1],60); Start-Sleep -Milliseconds $settle; $was=Up
@@ -68,6 +83,7 @@ foreach($k in 'volume','display'){ $o=@{volume='display';display='speed'}[$k]
 App; $b=Btn 'volume'; [W]::Click($b[0],$b[1],60); Start-Sleep 1; Esc; Check 'Esc closes' (-not (Up))
 App; $b=Btn 'volume'; [W]::Click($b[0],$b[1],60); Start-Sleep 1; [W]::Start([uint32]$p.Id); [W]::Click(894,744,60); Start-Sleep 2; $now=Up; $log=[W]::Stop(); Shot 'panel-then-sound'; Check 'opening the Windows sound menu closes the panel' (-not $now); $log
 App; $b=Btn 'volume'; [W]::Click($b[0],$b[1],60); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('%{TAB}'); Start-Sleep 1; Check 'Alt+Tab closes' (-not (Up))
+}
 Check 'app still running' (-not $p.HasExited)
 Stop-Process -Id $p.Id -Force
 if($failed){ 'RESULT: FAIL' } else { 'RESULT: PASS' }

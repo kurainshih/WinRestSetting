@@ -8,6 +8,7 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 40
+    strategy: { matrix: { which: [before, after] } }
     env:
       CARGO_PROFILE_RELEASE_LTO: "off"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
@@ -16,34 +17,27 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - shell: bash
         run: |
-          mkdir bin
+          if [ ${{ matrix.which }} = after ]; then git apply tmp/fix.patch; fi
           cargo build --release --target x86_64-pc-windows-msvc
-          cp target/x86_64-pc-windows-msvc/release/win-rest-setting.exe bin/before.exe
-          if [ -f tmp/fix.patch ]; then
-            git apply tmp/fix.patch
-            cargo test --target x86_64-pc-windows-msvc flyout
-            cargo build --release --target x86_64-pc-windows-msvc
-            cp target/x86_64-pc-windows-msvc/release/win-rest-setting.exe bin/after.exe
-          fi
-          ls -l bin
+          mkdir bin && cp target/x86_64-pc-windows-msvc/release/win-rest-setting.exe bin/${{ matrix.which }}.exe
       - uses: actions/upload-artifact@v4
-        with: { name: bin, path: bin, retention-days: 1 }
+        with: { name: "bin-${{ matrix.which }}", path: bin, retention-days: 1 }
   drive:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { which: [before, after] }
+      matrix: { which: [before, after], suite: [open, close, tray] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: bin, path: bin }
+        with: { name: "bin-${{ matrix.which }}", path: bin }
       - shell: pwsh
-        run: New-Item -ItemType Directory -Force shots | Out-Null; ./tmp/focus.ps1 -exe "$pwd\bin\${{ matrix.which }}.exe" -out "$pwd\shots" *>&1 | Tee-Object shots\log.txt
+        run: New-Item -ItemType Directory -Force shots | Out-Null; ./tmp/focus.ps1 -exe "$pwd\bin\${{ matrix.which }}.exe" -out "$pwd\shots" -suite ${{ matrix.suite }} *>&1 | Tee-Object shots\log.txt
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: "shots-focus-${{ matrix.which }}", path: shots, retention-days: 1 }
+        with: { name: "shots-focus-${{ matrix.which }}-${{ matrix.suite }}", path: shots, retention-days: 1 }
   collect:
     needs: drive
     if: always()
