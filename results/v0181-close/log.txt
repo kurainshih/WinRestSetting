@@ -1,0 +1,56 @@
+display {X=0,Y=0,Width=1024,Height=768}  Microsoft Windows Server 2025 Datacenter 10.0.26100.0
+bar 651 720 135 48
+PASS none/volume/1500 : click outside closes (was open: True)
+PASS none/volume/1500 : same button closes (was open: True)
+PASS none/volume/250 : click outside closes (was open: True)
+PASS none/volume/250 : same button closes (was open: True)
+PASS none/display/1500 : click outside closes (was open: True)
+PASS none/display/1500 : same button closes (was open: True)
+PASS none/display/250 : click outside closes (was open: True)
+PASS none/display/250 : same button closes (was open: True)
+PASS none/speed/1500 : click outside closes (was open: True)
+PASS none/speed/1500 : same button closes (was open: True)
+PASS none/speed/250 : click outside closes (was open: True)
+PASS none/speed/250 : same button closes (was open: True)
+PASS sound/volume/1500 : click outside closes (was open: True)
+PASS sound/volume/1500 : same button closes (was open: True)
+PASS sound/volume/250 : click outside closes (was open: True)
+PASS sound/volume/250 : same button closes (was open: True)
+PASS sound/display/1500 : click outside closes (was open: True)
+PASS sound/display/1500 : same button closes (was open: True)
+PASS sound/display/250 : click outside closes (was open: True)
+PASS sound/display/250 : same button closes (was open: True)
+PASS sound/speed/1500 : click outside closes (was open: True)
+PASS sound/speed/1500 : same button closes (was open: True)
+PASS sound/speed/250 : click outside closes (was open: True)
+PASS sound/speed/250 : same button closes (was open: True)
+PASS volume -> display : switches
+           0 ms  foreground after Zed::Window 852520
+           0 ms  panel [852520 376x241]
+         205 ms  mouse down 774,744
+         237 ms  foreground after  0
+         237 ms  panel none
+         284 ms  mouse up
+         505 ms  foreground after Zed::Window 918056
+         506 ms  panel [918056 376x165]
+PASS display -> speed : switches
+           0 ms  foreground after Zed::Window 983592
+           0 ms  panel [983592 376x165]
+         200 ms  mouse down 671,744
+         220 ms  foreground after  0
+         220 ms  panel none
+         280 ms  mouse up
+         295 ms  foreground after Zed::Window 1049128
+         295 ms  panel [1049128 376x576]
+PASS Esc closes
+PASS opening the Windows sound menu closes the panel
+           0 ms  foreground after Zed::Window 1180200
+           0 ms  panel [1180200 376x241]
+         205 ms  mouse down 894,744
+         237 ms  foreground explorer Shell_TrayWnd 327870
+         237 ms  panel none
+         285 ms  mouse up
+         288 ms  foreground ShellHost ControlCenterWindow 65686
+PASS Alt+Tab closes
+PASS app still running
+RESULT: PASS

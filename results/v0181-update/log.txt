@@ -1,0 +1,16 @@
+display {X=0,Y=0,Width=1024,Height=768}  Microsoft Windows Server 2025 Datacenter
+--- 真的 GitHub：公開發布的 v0.18.0 更新到公開發布的 v0.18.1
+latest v0.18.1 WinRestSetting-v0.18.1-windows-x64.exe 17854464 sha256:e6d75d645dd2679467b2761573f485097ab4f7ff3c769e38b28641e8e7abde4e
+starting exe sha256 AA9ED643DE068885B74A4E79810673302B0E5F968E34EAABDBBA5EEC99570763
+PASS 找到 v0.18.1
+PASS 舊版自己結束
+PASS 正式版以 WinRestSetting.exe 啟動
+PASS 內容跟 GitHub 的檢查碼一樣
+PASS 開機啟動指到新檔
+PASS 舊檔自動刪除
+PASS 更新紀錄清掉了
+PASS 正式版重新打開：原本的程式還在執行
+PASS 正式版重新打開：exe 沒有變
+PASS 正式版重新打開：沒有多出檔案（WinRestSetting.exe）
+PASS 正式版重新打開：沒有留下更新紀錄
+RESULT: PASS
