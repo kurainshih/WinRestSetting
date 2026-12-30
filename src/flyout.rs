@@ -6,6 +6,7 @@
 //! - 面板貼在工作列旁（工作列在下就出現在右下角、在左就出現在左下角…），
 //!   出現在被點的匣圖示所在的那台螢幕上。
 //! - 點面板以外的地方（面板失去焦點）或按 Esc 就收起來；再點一次同一個圖示也會收起。
+//!   剛打開時被 Windows 自己的跳窗把焦點搶回去，不算點了別的地方（`FocusWatch`）。
 //! - 面板沒有標題列、不佔工作列按鈕（GPUI 的 `WindowKind::PopUp`＝
 //!   `WS_EX_TOOLWINDOW | WS_EX_TOPMOST`），背景是壓克力模糊，Win11 圓角。
 //!
@@ -83,6 +84,16 @@ const REFRESH_INTERVAL: Duration = Duration::from_millis(1000);
 /// 面板因失去焦點收起後，這段時間內的同一個圖示點擊視為「收起」而不是「再打開」：
 /// 點匣圖示時面板會先失去焦點（滑鼠按下）才收到點擊（滑鼠放開）。
 const REOPEN_GUARD: Duration = Duration::from_millis(400);
+/// 面板剛打開的這段時間內，使用者沒有點別處焦點卻不見了，就是被 Windows 自己的跳窗
+/// 搶回去的，見 `FocusWatch`。
+#[cfg(any(windows, test))]
+const SETTLE_TIME: Duration = Duration::from_millis(1000);
+/// 上面那段時間內最多搶回幾次焦點，免得跟別的視窗一直互搶。
+#[cfg(any(windows, test))]
+const MAX_RETAKES: u32 = 5;
+/// 多久確認一次面板是不是還在前景（只在面板開著時）。
+#[cfg(windows)]
+const FOCUS_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 /// 滑鼠滾輪一格調多少（%），跟 EarTrumpet 一樣是 2。
 const WHEEL_STEP: f32 = 0.02;
 
@@ -718,6 +729,99 @@ fn dismiss(flyouts: &SharedFlyouts, kind: FlyoutKind, window: &mut Window) {
     window.remove_window();
 }
 
+/// 面板不在前景時該怎麼辦。
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FocusLoss {
+    /// 使用者點了別的地方：收起來。
+    Dismiss,
+    /// 被 Windows 的跳窗搶走：把焦點拿回來。
+    Retake,
+    /// 從頭到尾沒拿到過焦點：留著，等使用者點它。
+    Ignore,
+}
+
+/// 分辨「使用者點了別的地方」與「焦點被 Windows 自己的跳窗搶回去」。
+///
+/// Windows 的跳窗（例如「^」）還開著時點我們的按鈕，面板先拿到前景，那個跳窗十幾毫秒後
+/// 可能又把前景搶回去。以前這樣也當成「點了別的地方」，面板閃一下就收掉。
+/// `native::bring_to_front` 已經避開最常見的原因，這裡是保險。
+#[cfg(any(windows, test))]
+#[derive(Default)]
+struct FocusWatch {
+    /// 面板放好的時間；還在建立時是 None。
+    opened: Option<Instant>,
+    was_active: bool,
+    retakes: u32,
+}
+
+#[cfg(any(windows, test))]
+impl FocusWatch {
+    /// `user_left`：使用者自己點了別處或切換了視窗。
+    fn lost(&mut self, now: Instant, user_left: bool) -> FocusLoss {
+        let settling = self
+            .opened
+            .is_none_or(|opened| now.saturating_duration_since(opened) < SETTLE_TIME);
+        if settling && !user_left && self.retakes < MAX_RETAKES {
+            self.retakes += 1;
+            FocusLoss::Retake
+        } else if self.was_active {
+            FocusLoss::Dismiss
+        } else {
+            FocusLoss::Ignore
+        }
+    }
+}
+
+/// 失去焦點就收起面板（Windows）。
+///
+/// 除了 GPUI 的通知，還定時看前景是不是自己：從「^」裡的匣圖示打開時，Windows 有時
+/// 不會送失去焦點的通知，面板就一直開著，點哪裡都不收。
+#[cfg(windows)]
+fn watch_focus<V: 'static>(
+    window: &mut Window,
+    cx: &mut Context<V>,
+    flyouts: SharedFlyouts,
+    kind: FlyoutKind,
+) -> Subscription {
+    let watch = Rc::new(RefCell::new(FocusWatch::default()));
+    let origin = native::PressTracker::start();
+    let opened = watch.clone();
+    let check = Rc::new(move |window: &mut Window| {
+        let mut watch = watch.borrow_mut();
+        if native::is_foreground(window) {
+            watch.was_active = true;
+            return;
+        }
+        let action = watch.lost(Instant::now(), origin.user_left(window));
+        drop(watch);
+        match action {
+            FocusLoss::Dismiss => dismiss(&flyouts, kind, window),
+            FocusLoss::Retake => native::retake_focus(window),
+            FocusLoss::Ignore => {}
+        }
+    });
+    let on_change = check.clone();
+    cx.spawn_in(window, async move |this, cx| {
+        // 第一次跑到這裡時面板已經建好、放好了。
+        opened.borrow_mut().opened = Some(Instant::now());
+        loop {
+            // 換視窗的途中會有一小段時間沒有前景視窗，不算失去焦點。
+            let checked = this.update_in(cx, |_, window, _| {
+                if native::has_foreground() {
+                    check(window);
+                }
+            });
+            if checked.is_err() {
+                break;
+            }
+            cx.background_executor().timer(FOCUS_CHECK_INTERVAL).await;
+        }
+    })
+    .detach();
+    cx.observe_window_activation(window, move |_, window, _| on_change(window))
+}
+
 /// 面板共用的生命週期設定：失去焦點收起、鍵盤焦點（Esc）、定時重讀。
 fn setup_common<V: 'static>(
     window: &mut Window,
@@ -728,6 +832,9 @@ fn setup_common<V: 'static>(
 ) -> (FocusHandle, Subscription) {
     let focus = cx.focus_handle();
     window.focus(&focus, cx);
+    #[cfg(windows)]
+    let activation = watch_focus(window, cx, flyouts, kind);
+    #[cfg(not(windows))]
     let activation = cx.observe_window_activation(window, move |_, window, _| {
         if !window.is_window_active() {
             dismiss(&flyouts, kind, window);
@@ -1938,12 +2045,17 @@ mod native {
     };
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, INPUT, INPUT_MOUSE, SendInput, VK_LBUTTON, VK_LWIN, VK_MBUTTON, VK_MENU,
+        VK_RBUTTON, VK_RWIN, VK_XBUTTON1, VK_XBUTTON2,
+    };
     use windows::Win32::UI::Shell::{
         ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETTASKBARPOS, APPBARDATA, SHAppBarMessage,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
-        HWND_TOPMOST, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
+        GA_ROOT, GetAncestor, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowRect,
+        GetWindowThreadProcessId, HWND_TOPMOST, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
+        WindowFromPoint,
     };
 
     use super::SCREEN_MARGIN;
@@ -2090,22 +2202,111 @@ mod native {
         (inside && [ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM].contains(&edge)).then_some(edge)
     }
 
-    /// 匣圖示點擊後前景在工作列（explorer）上；暫時把輸入佇列接到前景執行緒，
-    /// `SetForegroundWindow` 才一定成功，面板才會在點別處時失去焦點而收起。
+    /// 記住打開面板時游標的位置，用來判斷之後使用者有沒有自己點到別的地方。
+    pub struct PressTracker {
+        cursor: Option<POINT>,
+    }
+
+    impl PressTracker {
+        pub fn start() -> Self {
+            // 清掉「按過」的紀錄（打開面板的那一下），之後查到的才是面板打開後按的。
+            let _ = pressed();
+            Self { cursor: cursor() }
+        }
+
+        /// 前景換成別的視窗，是不是使用者自己做的：正按著（或剛按過）滑鼠、Alt、Win，
+        /// 或游標已經移到現在的前景視窗上。只看按鍵不夠：「剛按過」的紀錄是全系統共用的，
+        /// 別的程式先查過就沒了。
+        pub fn user_left(&self, window: &Window) -> bool {
+            if pressed() {
+                return true;
+            }
+            let (Some(start), Some(now)) = (self.cursor, cursor()) else {
+                return false;
+            };
+            let moved = (now.x - start.x).abs().max((now.y - start.y).abs()) > MOVED_PX;
+            let under = unsafe { GetAncestor(WindowFromPoint(now), GA_ROOT) };
+            moved
+                && !under.is_invalid()
+                && hwnd(window) != Some(under)
+                && under == unsafe { GetForegroundWindow() }
+        }
+    }
+
+    /// 點按鈕時手抖一下不算移開（實體像素）。
+    const MOVED_PX: i32 = 12;
+
+    fn cursor() -> Option<POINT> {
+        let mut point = POINT::default();
+        unsafe { GetCursorPos(&mut point) }.is_ok().then_some(point)
+    }
+
+    /// 正按著、或上次呼叫之後按過會換視窗的鍵（滑鼠鍵、Alt、Win）。
+    fn pressed() -> bool {
+        let mut pressed = false;
+        for key in [
+            VK_LBUTTON,
+            VK_RBUTTON,
+            VK_MBUTTON,
+            VK_XBUTTON1,
+            VK_XBUTTON2,
+            VK_MENU,
+            VK_LWIN,
+            VK_RWIN,
+        ] {
+            // 每個鍵都要問過，「按過」的紀錄才會全部清掉；不能一找到就停。
+            pressed |= unsafe { GetAsyncKeyState(i32::from(key.0)) } != 0;
+        }
+        pressed
+    }
+
+    pub fn has_foreground() -> bool {
+        !unsafe { GetForegroundWindow() }.is_invalid()
+    }
+
+    pub fn is_foreground(window: &Window) -> bool {
+        hwnd(window).is_some_and(|hwnd| unsafe { GetForegroundWindow() } == hwnd)
+    }
+
+    /// 把前景拿回來。
+    pub fn retake_focus(window: &Window) {
+        if let Some(hwnd) = hwnd(window) {
+            unsafe { bring_to_front(hwnd) };
+        }
+    }
+
+    /// 把面板帶到前景，它才會在點別處時失去焦點而收起。使用者剛點了我們的按鈕或匣圖示，
+    /// Windows 通常直接允許；別的視窗後來又搶到前景時就不允許了，這時送一個不會移動游標的
+    /// 滑鼠輸入（PowerToys 也這樣做），讓 Windows 把我們當成剛收到輸入的程式，再試一次。
+    ///
+    /// 都不行才暫時把輸入佇列接到前景執行緒。能不接就不接：接上去之後兩邊共用焦點狀態，
+    /// 還開著的 Windows 跳窗會馬上把前景搶回去（面板閃一下就收掉），有時面板還會收不到
+    /// 失去焦點的通知（點外面收不起來）。
     unsafe fn bring_to_front(hwnd: HWND) {
         unsafe {
-            let foreground = GetForegroundWindow();
-            if foreground == hwnd {
+            let in_front = || GetForegroundWindow() == hwnd;
+            if in_front() {
                 return;
             }
-            let foreground_thread = GetWindowThreadProcessId(foreground, None);
+            let _ = SetForegroundWindow(hwnd);
+            if in_front() {
+                return;
+            }
+            let nudge = INPUT {
+                r#type: INPUT_MOUSE,
+                ..Default::default()
+            };
+            SendInput(&[nudge], std::mem::size_of::<INPUT>() as i32);
+            let _ = SetForegroundWindow(hwnd);
+            if in_front() {
+                return;
+            }
+            let foreground_thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
             let current_thread = GetCurrentThreadId();
             if foreground_thread != 0 && foreground_thread != current_thread {
                 let _ = AttachThreadInput(current_thread, foreground_thread, true);
                 let _ = SetForegroundWindow(hwnd);
                 let _ = AttachThreadInput(current_thread, foreground_thread, false);
-            } else {
-                let _ = SetForegroundWindow(hwnd);
             }
         }
     }
@@ -2124,6 +2325,42 @@ mod tests {
         assert_eq!(fraction_from_x(px(PANEL_WIDTH), width), 1.0);
         let middle = (TRACK_LEFT + PANEL_WIDTH - TRACK_RIGHT) / 2.0;
         assert!((fraction_from_x(px(middle), width) - 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn focus_loss_right_after_opening_is_not_a_click_outside() {
+        let opened = Instant::now();
+        let soon = opened + Duration::from_millis(15);
+        let later = opened + SETTLE_TIME;
+        let watch = |was_active| FocusWatch {
+            opened: Some(opened),
+            was_active,
+            retakes: 0,
+        };
+        // Windows 的跳窗把前景搶回去：拿回來。
+        assert_eq!(watch(true).lost(soon, false), FocusLoss::Retake);
+        // 使用者點了別的地方：馬上收起來，就算面板才剛打開。
+        assert_eq!(watch(true).lost(soon, true), FocusLoss::Dismiss);
+        // 開了一陣子之後失去焦點：收起來。
+        assert_eq!(watch(true).lost(later, false), FocusLoss::Dismiss);
+        // 還在建立中就被搶走，也要拿回來。
+        assert_eq!(FocusWatch::default().lost(soon, false), FocusLoss::Retake);
+        // 從來沒拿到過焦點：不要自己關掉。
+        assert_eq!(watch(false).lost(later, false), FocusLoss::Ignore);
+    }
+
+    #[test]
+    fn focus_is_not_fought_over_forever() {
+        let now = Instant::now();
+        let mut watch = FocusWatch {
+            opened: Some(now),
+            was_active: true,
+            retakes: 0,
+        };
+        for _ in 0..MAX_RETAKES {
+            assert_eq!(watch.lost(now, false), FocusLoss::Retake);
+        }
+        assert_eq!(watch.lost(now, false), FocusLoss::Dismiss);
     }
 
     #[test]
