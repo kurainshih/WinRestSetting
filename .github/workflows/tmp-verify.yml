@@ -17,31 +17,33 @@ jobs:
       - shell: bash
         run: |
           mkdir bin
-          for pair in old:0.17.9; do
-            sed -i "0,/^version = .*/s//version = \"${pair#*:}\"/" Cargo.toml
+          cargo build --release --target x86_64-pc-windows-msvc
+          cp target/x86_64-pc-windows-msvc/release/win-rest-setting.exe bin/before.exe
+          if [ -f tmp/fix.patch ]; then
+            git apply tmp/fix.patch
+            cargo test --target x86_64-pc-windows-msvc flyout
             cargo build --release --target x86_64-pc-windows-msvc
-            cp target/x86_64-pc-windows-msvc/release/win-rest-setting.exe bin/${pair%%:*}.exe
-          done
+            cp target/x86_64-pc-windows-msvc/release/win-rest-setting.exe bin/after.exe
+          fi
           ls -l bin
       - uses: actions/upload-artifact@v4
         with: { name: bin, path: bin, retention-days: 1 }
   drive:
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 35
-    env: { GH_TOKEN: "${{ github.token }}" }
+    timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { suite: [released] }
+      matrix: { which: [before, after] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: bin, path: bin }
       - shell: pwsh
-        run: New-Item -ItemType Directory -Force shots | Out-Null; ./tmp/drive.ps1 -suite ${{ matrix.suite }} -bin "$pwd\bin" -out "$pwd\shots" *>&1 | Tee-Object shots\log.txt
+        run: New-Item -ItemType Directory -Force shots | Out-Null; ./tmp/focus.ps1 -exe "$pwd\bin\${{ matrix.which }}.exe" -out "$pwd\shots" *>&1 | Tee-Object shots\log.txt
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: "shots-${{ matrix.suite }}", path: shots, retention-days: 1 }
+        with: { name: "shots-focus-${{ matrix.which }}", path: shots, retention-days: 1 }
   collect:
     needs: drive
     if: always()
@@ -53,4 +55,4 @@ jobs:
       - run: |
           git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
           mkdir -p results && for d in got/shots-*; do rm -rf "results/${d#got/shots-}"; mv "$d" "results/${d#got/shots-}"; done
-          git add -f results && git commit -qm "tmp: results updater" -- results && git push -q origin HEAD:tmp/verify-windows
+          git add -f results && git commit -qm "tmp: results focus" -- results && git push -q origin HEAD:tmp/verify-windows
