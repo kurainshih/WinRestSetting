@@ -26,6 +26,7 @@ public class W{
  public static void Mark(string s){lock(log)log.Add("      "+sw.ElapsedMilliseconds.ToString().PadLeft(6)+" ms  "+s);}
  public static void Start(uint pid){log.Clear();sw.Restart();on=true;t=new Thread(()=>{string lf=null,lp=null;while(on){IntPtr f=GetForegroundWindow();uint p;GetWindowThreadProcessId(f,out p);string n="-";try{n=Process.GetProcessById((int)p).ProcessName;}catch{}string a="foreground "+n+" "+Cls(f)+" "+f;if(a!=lf){Mark(a);lf=a;}string b=Panel(pid);if(b!=lp){Mark("panel "+(b==""?"none":b));lp=b;}Thread.Sleep(2);}});t.Start();}
  public static string Stop(){on=false;t.Join();return String.Join("\n",log);}
+ public static void Move(int x,int y){SetCursorPos(x,y);}
  public static void Click(int x,int y,int hold){SetCursorPos(x,y);Thread.Sleep(200);Mark("mouse down "+x+","+y);mouse_event(2u,0,0,0,UIntPtr.Zero);Thread.Sleep(hold);mouse_event(4u,0,0,0,UIntPtr.Zero);Mark("mouse up");}
 }
 "@
@@ -53,6 +54,10 @@ foreach($f in $flyouts.Keys){ foreach($k in 'volume','display','speed'){ foreach
   [W]::Click($b[0],$b[1],$c[1]); Start-Sleep -Milliseconds 1800
   $ok=Up; if($c[0] -gt 1000 -and $c[1] -eq 60){ Shot "$f-2-$k" }; $log=[W]::Stop()
   Check "$f(wait $($c[0]), hold $($c[1])) -> $k : panel stays open" $ok; $log
+  if($f -eq 'overflow' -and $c[1] -eq 60 -and $c[0] -gt 1000){
+    Esc; App; [W]::Start([uint32]$p.Id); [W]::Click(805,744,60); Start-Sleep 1; [W]::Click($b[0],$b[1],60); foreach($s in 1..12){ [W]::Move([int]($b[0]+($s*8)),[int]($b[1]-($s*10))); Start-Sleep -Milliseconds 10 }; Start-Sleep 1; $ok=Up; $log=[W]::Stop()
+    Check "$f -> $k : stays open while the mouse moves onto it" $ok; $log
+  }
   if($f -eq 'overflow' -and $c[0] -gt 1000){
     if(-not $ok){ [W]::Click($b[0],$b[1],60); Start-Sleep 1; Check "$f -> $k : second click opens" (Up) }
     [W]::Start([uint32]$p.Id); [W]::Click(140,450,60); Start-Sleep 1; $now=Up; $log=[W]::Stop(); Check "$f -> $k : click outside then closes" ($ok -and -not $now); $log
