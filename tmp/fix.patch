@@ -1,5 +1,5 @@
 diff --git a/src/flyout.rs b/src/flyout.rs
-index 5b4fc09..57d16ef 100644
+index 5b4fc09..0f3fd3b 100644
 --- a/src/flyout.rs
 +++ b/src/flyout.rs
 @@ -6,6 +6,7 @@
@@ -142,8 +142,8 @@ index 5b4fc09..57d16ef 100644
      use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
      use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 +    use windows::Win32::UI::Input::KeyboardAndMouse::{
-+        GetAsyncKeyState, VK_LBUTTON, VK_LWIN, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_RWIN,
-+        VK_XBUTTON1, VK_XBUTTON2,
++        GetAsyncKeyState, INPUT, INPUT_MOUSE, SendInput, VK_LBUTTON, VK_LWIN, VK_MBUTTON, VK_MENU,
++        VK_RBUTTON, VK_RWIN, VK_XBUTTON1, VK_XBUTTON2,
 +    };
      use windows::Win32::UI::Shell::{
          ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETTASKBARPOS, APPBARDATA, SHAppBarMessage,
@@ -157,7 +157,7 @@ index 5b4fc09..57d16ef 100644
      };
  
      use super::SCREEN_MARGIN;
-@@ -2090,10 +2202,90 @@ mod native {
+@@ -2090,22 +2202,111 @@ mod native {
          (inside && [ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM].contains(&edge)).then_some(edge)
      }
  
@@ -237,20 +237,37 @@ index 5b4fc09..57d16ef 100644
 +    }
 +
 +    /// 把面板帶到前景，它才會在點別處時失去焦點而收起。使用者剛點了我們的按鈕或匣圖示，
-+    /// Windows 通常直接允許；不允許時才暫時把輸入佇列接到前景執行緒再試一次
++    /// Windows 通常直接允許；別的視窗後來又搶到前景時就不允許了，這時送一個不會移動游標的
++    /// 滑鼠輸入（PowerToys 也這樣做），讓 Windows 把我們當成剛收到輸入的程式，再試一次。
 +    ///
-+    /// 能不接就不接：接上去之後兩邊共用焦點狀態，還開著的 Windows 跳窗會馬上把前景搶回去
-+    /// （面板閃一下就收掉），有時面板還會收不到失去焦點的通知（點外面收不起來）。
++    /// 都不行才暫時把輸入佇列接到前景執行緒。能不接就不接：接上去之後兩邊共用焦點狀態，
++    /// 還開著的 Windows 跳窗會馬上把前景搶回去（面板閃一下就收掉），有時面板還會收不到
++    /// 失去焦點的通知（點外面收不起來）。
      unsafe fn bring_to_front(hwnd: HWND) {
          unsafe {
-+            if GetForegroundWindow() == hwnd {
+-            let foreground = GetForegroundWindow();
+-            if foreground == hwnd {
++            let in_front = || GetForegroundWindow() == hwnd;
++            if in_front() {
 +                return;
 +            }
 +            let _ = SetForegroundWindow(hwnd);
-             let foreground = GetForegroundWindow();
-             if foreground == hwnd {
++            if in_front() {
                  return;
-@@ -2104,8 +2296,6 @@ mod native {
+             }
+-            let foreground_thread = GetWindowThreadProcessId(foreground, None);
++            let nudge = INPUT {
++                r#type: INPUT_MOUSE,
++                ..Default::default()
++            };
++            SendInput(&[nudge], std::mem::size_of::<INPUT>() as i32);
++            let _ = SetForegroundWindow(hwnd);
++            if in_front() {
++                return;
++            }
++            let foreground_thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+             let current_thread = GetCurrentThreadId();
+             if foreground_thread != 0 && foreground_thread != current_thread {
                  let _ = AttachThreadInput(current_thread, foreground_thread, true);
                  let _ = SetForegroundWindow(hwnd);
                  let _ = AttachThreadInput(current_thread, foreground_thread, false);
@@ -259,7 +276,7 @@ index 5b4fc09..57d16ef 100644
              }
          }
      }
-@@ -2126,6 +2316,42 @@ mod tests {
+@@ -2126,6 +2327,42 @@ mod tests {
          assert!((fraction_from_x(px(middle), width) - 0.5).abs() < 1e-4);
      }
  

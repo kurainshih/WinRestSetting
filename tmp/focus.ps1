@@ -76,6 +76,12 @@ foreach($n in '音量','螢幕亮度'){ foreach($i in 1,2){
   [W]::Start([uint32]$p.Id); [W]::Click($b[0],$b[1],60); Start-Sleep 2; $ok=Up; Shot "tray-2-$i"; $log=[W]::Stop(); Check "tray $n : panel stays open" $ok; $log
   [W]::Start([uint32]$p.Id); [W]::Click(140,450,60); Start-Sleep 1; $now=Up; $log=[W]::Stop(); Check "tray $n : click outside then closes" ($ok -and -not $now); $log
 }}}
+if($suite -eq 'cold'){ foreach($f in 'clock','sound'){ foreach($k in 'volume','speed'){ foreach($d in 100,500,1000,1300){
+  Esc; App; Get-Process ShellExperienceHost,ShellHost -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 1500; App; $b=Btn $k
+  [W]::Start([uint32]$p.Id); [W]::Click($flyouts[$f][0],$flyouts[$f][1],60); Start-Sleep -Milliseconds $d; [W]::Click($b[0],$b[1],60); Start-Sleep -Milliseconds 3500; $ok=Up; Shot "cold-$f-$k-$d"; $log=[W]::Stop()
+  Check "cold $f, wait $d -> $k : panel stays open" $ok; $log
+  [W]::Click(140,450,60); Start-Sleep -Milliseconds 800; Check "cold $f, wait $d -> $k : click outside then closes" ($ok -and -not (Up))
+}}}}
 if($suite -eq 'steal'){ foreach($k in 'volume','display','speed'){ foreach($d in 60,300,700,1600){
   Esc; App; $b=Btn $k; [W]::Start([uint32]$p.Id); [W]::Click($b[0],$b[1],60); Start-Sleep -Milliseconds $d; [W]::Steal(); Start-Sleep 1; $ok=Up; $log=[W]::Stop()
   if($d -lt 1000){ Check "$k : focus stolen after $d ms, panel stays" $ok } else { Check "$k : focus taken after $d ms, panel closes" (-not $ok) }; $log
