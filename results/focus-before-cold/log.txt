@@ -1,0 +1,233 @@
+display {X=0,Y=0,Width=1024,Height=768}  Microsoft Windows Server 2025 Datacenter 10.0.26100.0
+bar 651 720 135 48
+FAIL cold clock, wait 100 -> volume : panel stays open
+           2 ms  foreground notepad Notepad 197076
+           3 ms  panel none
+         205 ms  mouse down 950,744
+         207 ms  foreground notepad  0
+         219 ms  foreground explorer Shell_TrayWnd 131196
+         267 ms  mouse up
+         578 ms  mouse down 746,744
+         662 ms  mouse up
+         757 ms  panel [196952 376x116]
+         772 ms  foreground before Zed::Window 196952
+         772 ms  panel [196952 376x241]
+        1470 ms  foreground explorer Shell_TrayWnd 131196
+        1471 ms  panel none
+        1605 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 131608
+FAIL cold clock, wait 100 -> volume : click outside then closes
+PASS cold clock, wait 500 -> volume : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         202 ms  mouse down 950,744
+         237 ms  foreground explorer Shell_TrayWnd 131196
+         285 ms  mouse up
+         444 ms  foreground explorer  0
+         523 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 262680
+         999 ms  mouse down 746,744
+        1019 ms  foreground ShellExperienceHost  0
+        1077 ms  mouse up
+        1086 ms  foreground before Zed::Window 393242
+        1087 ms  panel [393242 376x116]
+        1097 ms  panel [393242 376x241]
+PASS cold clock, wait 500 -> volume : click outside then closes
+PASS cold clock, wait 1000 -> volume : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         204 ms  mouse down 950,744
+         220 ms  foreground explorer Shell_TrayWnd 131196
+         267 ms  mouse up
+         427 ms  foreground explorer  0
+         490 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 852312
+        1472 ms  mouse down 746,744
+        1504 ms  foreground ShellExperienceHost  0
+        1552 ms  mouse up
+        1568 ms  foreground before Zed::Window 262478
+        1568 ms  panel [262478 376x241]
+PASS cold clock, wait 1000 -> volume : click outside then closes
+PASS cold clock, wait 1300 -> volume : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         215 ms  mouse down 950,744
+         247 ms  foreground explorer Shell_TrayWnd 131196
+         295 ms  mouse up
+         454 ms  foreground explorer  0
+         517 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 524824
+        1818 ms  mouse down 746,744
+        1850 ms  foreground ShellExperienceHost  0
+        1898 ms  mouse up
+        1914 ms  foreground before Zed::Window 655916
+        1914 ms  panel [655916 376x241]
+PASS cold clock, wait 1300 -> volume : click outside then closes
+PASS cold clock, wait 100 -> speed : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         210 ms  mouse down 950,744
+         230 ms  foreground explorer Shell_TrayWnd 131196
+         290 ms  mouse up
+         449 ms  foreground explorer  0
+         528 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 655896
+         607 ms  mouse down 671,744
+         639 ms  foreground ShellExperienceHost  0
+         687 ms  mouse up
+         704 ms  foreground before Zed::Window 524820
+         704 ms  panel [524820 376x232]
+         829 ms  panel [524820 376x576]
+PASS cold clock, wait 100 -> speed : click outside then closes
+PASS cold clock, wait 500 -> speed : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         205 ms  mouse down 950,744
+         222 ms  foreground explorer Shell_TrayWnd 131196
+         270 ms  mouse up
+         444 ms  foreground explorer  0
+         492 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 524662
+         984 ms  mouse down 671,744
+        1016 ms  foreground ShellExperienceHost  0
+        1064 ms  mouse up
+        1080 ms  foreground before Zed::Window 655892
+        1080 ms  panel [655892 376x232]
+        1084 ms  panel [655892 376x576]
+PASS cold clock, wait 500 -> speed : click outside then closes
+PASS cold clock, wait 1000 -> speed : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         208 ms  mouse down 950,744
+         229 ms  foreground explorer Shell_TrayWnd 131196
+         289 ms  mouse up
+         447 ms  foreground explorer  0
+         510 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 1114138
+        1503 ms  mouse down 671,744
+        1525 ms  foreground ShellExperienceHost  0
+        1573 ms  mouse up
+        1590 ms  foreground before Zed::Window 1049116
+        1590 ms  panel [1049116 376x232]
+        1593 ms  panel [1049116 376x528]
+PASS cold clock, wait 1000 -> speed : click outside then closes
+PASS cold clock, wait 1300 -> speed : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         205 ms  mouse down 950,744
+         237 ms  foreground explorer Shell_TrayWnd 131196
+         286 ms  mouse up
+         444 ms  foreground explorer  0
+         507 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 1048926
+        1808 ms  mouse down 671,744
+        1829 ms  foreground ShellExperienceHost  0
+        1888 ms  mouse up
+        1905 ms  foreground before Zed::Window 655894
+        1905 ms  panel [655894 376x232]
+        1922 ms  panel [655894 376x528]
+        4952 ms  panel [655894 376x576]
+PASS cold clock, wait 1300 -> speed : click outside then closes
+PASS cold sound, wait 100 -> volume : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         201 ms  mouse down 894,744
+         217 ms  foreground explorer Shell_TrayWnd 131196
+         272 ms  mouse up
+         290 ms  foreground ShellHost ControlCenterWindow 720960
+         581 ms  mouse down 746,744
+         611 ms  foreground ShellHost  0
+         682 ms  mouse up
+         717 ms  panel [1376600 376x241]
+         732 ms  foreground before Zed::Window 1376600
+PASS cold sound, wait 100 -> volume : click outside then closes
+PASS cold sound, wait 500 -> volume : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         204 ms  mouse down 894,744
+         236 ms  foreground explorer Shell_TrayWnd 131196
+         282 ms  mouse up
+         300 ms  foreground ShellHost ControlCenterWindow 983610
+         998 ms  mouse down 746,744
+        1030 ms  foreground ShellHost  0
+        1078 ms  mouse up
+        1094 ms  foreground before Zed::Window 524786
+        1094 ms  panel [524786 376x241]
+PASS cold sound, wait 500 -> volume : click outside then closes
+PASS cold sound, wait 1000 -> volume : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         205 ms  mouse down 894,744
+         236 ms  foreground explorer Shell_TrayWnd 131196
+         283 ms  mouse up
+         300 ms  foreground ShellHost ControlCenterWindow 983572
+        1485 ms  mouse down 746,744
+        1520 ms  foreground ShellHost  0
+        1569 ms  mouse up
+        1584 ms  foreground before Zed::Window 1507676
+        1584 ms  panel [1507676 376x241]
+PASS cold sound, wait 1000 -> volume : click outside then closes
+PASS cold sound, wait 1300 -> volume : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         205 ms  mouse down 894,744
+         237 ms  foreground explorer Shell_TrayWnd 131196
+         285 ms  mouse up
+         289 ms  foreground ShellHost ControlCenterWindow 1114682
+        1806 ms  mouse down 746,744
+        1837 ms  foreground ShellHost  0
+        1885 ms  mouse up
+        1901 ms  foreground before Zed::Window 1245740
+        1902 ms  panel [1245740 376x241]
+PASS cold sound, wait 1300 -> volume : click outside then closes
+PASS cold sound, wait 100 -> speed : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         215 ms  mouse down 894,744
+         231 ms  foreground explorer Shell_TrayWnd 131196
+         279 ms  mouse up
+         296 ms  foreground ShellHost ControlCenterWindow 983582
+         591 ms  mouse down 671,744
+         629 ms  foreground ShellHost  0
+         677 ms  mouse up
+         693 ms  foreground before Zed::Window 721270
+         693 ms  panel [721270 376x576]
+        3751 ms  panel [721270 376x528]
+PASS cold sound, wait 100 -> speed : click outside then closes
+PASS cold sound, wait 500 -> speed : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         209 ms  mouse down 894,744
+         241 ms  foreground explorer Shell_TrayWnd 131196
+         287 ms  mouse up
+         293 ms  foreground ShellHost ControlCenterWindow 1311220
+        1001 ms  mouse down 671,744
+        1033 ms  foreground ShellHost  0
+        1081 ms  mouse up
+        1096 ms  foreground before Zed::Window 786806
+        1096 ms  panel [786806 376x232]
+        1112 ms  panel [786806 376x528]
+PASS cold sound, wait 500 -> speed : click outside then closes
+PASS cold sound, wait 1000 -> speed : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         205 ms  mouse down 894,744
+         221 ms  foreground explorer Shell_TrayWnd 131196
+         268 ms  mouse up
+         285 ms  foreground ShellHost ControlCenterWindow 1049138
+        1474 ms  mouse down 671,744
+        1506 ms  foreground ShellHost  0
+        1554 ms  mouse up
+        1569 ms  foreground before Zed::Window 852342
+        1570 ms  panel [852342 376x232]
+        1586 ms  panel [852342 376x528]
+PASS cold sound, wait 1000 -> speed : click outside then closes
+PASS cold sound, wait 1300 -> speed : panel stays open
+           0 ms  foreground notepad Notepad 197076
+           0 ms  panel none
+         202 ms  mouse down 894,744
+         237 ms  foreground explorer Shell_TrayWnd 131196
+         283 ms  mouse up
+         289 ms  foreground ShellHost ControlCenterWindow 1180190
+        1799 ms  mouse down 671,744
+        1826 ms  foreground ShellHost  0
+        1884 ms  mouse up
+        1900 ms  foreground before Zed::Window 917878
+        1900 ms  panel [917878 376x232]
+        1904 ms  panel [917878 376x528]
+        4933 ms  panel [917878 376x576]
+PASS cold sound, wait 1300 -> speed : click outside then closes
+PASS app still running
+RESULT: FAIL

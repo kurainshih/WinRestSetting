@@ -2,65 +2,64 @@ display {X=0,Y=0,Width=1024,Height=768}  Microsoft Windows Server 2025 Datacente
 bar 
 icon 音量 at 786 683
 PASS tray 音量 : panel stays open
-           2 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 131452
+           2 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 328026
            3 ms  panel none
-         219 ms  mouse down 786,683
-         281 ms  mouse up
-         303 ms  panel [328180 376x116]
-         314 ms  foreground after Zed::Window 328180
-         315 ms  panel [328180 376x241]
+         215 ms  mouse down 786,683
+         294 ms  mouse up
+         328 ms  foreground after Zed::Window 131476
+         328 ms  panel [131476 376x241]
 PASS tray 音量 : click outside then closes
-           0 ms  foreground after Zed::Window 328180
-           0 ms  panel [328180 376x241]
-         203 ms  mouse down 140,450
-         223 ms  foreground notepad Notepad 196708
-         236 ms  panel none
-         283 ms  mouse up
+           0 ms  foreground after Zed::Window 131476
+           0 ms  panel [131476 376x241]
+         200 ms  mouse down 140,450
+         235 ms  foreground notepad Notepad 327852
+         235 ms  panel none
+         282 ms  mouse up
 icon 音量 at 786 683
 PASS tray 音量 : panel stays open
-           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 131452
+           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 328026
            0 ms  panel none
-         201 ms  mouse down 786,683
-         284 ms  mouse up
-         300 ms  foreground after Zed::Window 393716
-         301 ms  panel [393716 376x241]
+         202 ms  mouse down 786,683
+         280 ms  mouse up
+         294 ms  foreground after Zed::Window 197012
+         295 ms  panel [197012 376x241]
 PASS tray 音量 : click outside then closes
-           0 ms  foreground after Zed::Window 393716
-           0 ms  panel [393716 376x241]
+           0 ms  foreground after Zed::Window 197012
+           0 ms  panel [197012 376x241]
+         203 ms  mouse down 140,450
+         236 ms  foreground notepad Notepad 327852
+         236 ms  panel none
+         283 ms  mouse up
+icon 螢幕亮度 at 746 683
+PASS tray 螢幕亮度 : panel stays open
+           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 328026
+           0 ms  panel none
+         204 ms  mouse down 746,683
+         284 ms  mouse up
+         299 ms  foreground after Zed::Window 262226
+         301 ms  panel [262226 376x157]
+         338 ms  panel [262226 376x165]
+PASS tray 螢幕亮度 : click outside then closes
+           0 ms  foreground after Zed::Window 262226
+           0 ms  panel [262226 376x165]
          202 ms  mouse down 140,450
-         220 ms  foreground notepad Notepad 196708
+         220 ms  foreground notepad Notepad 327852
          224 ms  panel none
          280 ms  mouse up
 icon 螢幕亮度 at 746 683
 PASS tray 螢幕亮度 : panel stays open
-           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 131452
-           1 ms  panel none
-         201 ms  mouse down 746,683
-         279 ms  mouse up
-         295 ms  foreground after Zed::Window 262490
-         295 ms  panel [262490 376x157]
-         342 ms  panel [262490 376x165]
-PASS tray 螢幕亮度 : click outside then closes
-           0 ms  foreground after Zed::Window 262490
-           0 ms  panel [262490 376x165]
-         202 ms  mouse down 140,450
-         223 ms  foreground notepad Notepad 196708
-         227 ms  panel none
-         282 ms  mouse up
-icon 螢幕亮度 at 746 683
-PASS tray 螢幕亮度 : panel stays open
-           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 131452
+           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 328026
            0 ms  panel none
-         205 ms  mouse down 746,683
-         285 ms  mouse up
-         301 ms  foreground after Zed::Window 458874
-         301 ms  panel [458874 376x165]
+         202 ms  mouse down 746,683
+         281 ms  mouse up
+         299 ms  foreground after Zed::Window 524778
+         299 ms  panel [524778 376x165]
 PASS tray 螢幕亮度 : click outside then closes
-           0 ms  foreground after Zed::Window 458874
-           0 ms  panel [458874 376x165]
-         201 ms  mouse down 140,450
-         234 ms  foreground notepad Notepad 196708
-         234 ms  panel none
-         279 ms  mouse up
+           0 ms  foreground after Zed::Window 524778
+           0 ms  panel [524778 376x165]
+         200 ms  mouse down 140,450
+         220 ms  foreground notepad Notepad 327852
+         233 ms  panel none
+         280 ms  mouse up
 PASS app still running
 RESULT: PASS

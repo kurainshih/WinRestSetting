@@ -1,588 +1,585 @@
 display {X=0,Y=0,Width=1024,Height=768}  Microsoft Windows Server 2025 Datacenter 10.0.26100.0
 bar 651 720 135 48
 PASS none(wait 1200, hold 60) -> volume : panel stays open
-           2 ms  foreground notepad Notepad 393244
+           2 ms  foreground notepad Notepad 131472
            3 ms  panel none
          206 ms  mouse down 746,744
-         236 ms  foreground notepad  0
-         296 ms  mouse up
-         327 ms  foreground before Zed::Window 393286
-         327 ms  panel [393286 376x241]
+         216 ms  foreground notepad  0
+         275 ms  mouse up
+         291 ms  panel [327788 376x116]
+         307 ms  foreground before Zed::Window 327788
+         307 ms  panel [327788 376x241]
 PASS none(wait 1200, hold 10) -> volume : panel stays open
-           0 ms  foreground notepad Notepad 393244
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
          201 ms  mouse down 746,744
-         217 ms  foreground notepad  0
-         230 ms  mouse up
-         245 ms  foreground before Zed::Window 262268
-         245 ms  panel [262268 376x241]
-PASS none(wait 1200, hold 60) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         208 ms  mouse down 774,744
-         227 ms  foreground notepad  0
-         288 ms  mouse up
-         303 ms  foreground before Zed::Window 393340
-         303 ms  panel [393340 376x157]
-         335 ms  panel [393340 376x165]
-PASS none(wait 1200, hold 10) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         205 ms  mouse down 774,744
          237 ms  foreground notepad  0
-         238 ms  mouse up
-         254 ms  foreground before Zed::Window 524412
-         254 ms  panel [524412 376x165]
-PASS none(wait 1200, hold 60) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
+         237 ms  mouse up
+         253 ms  foreground before Zed::Window 131598
+         253 ms  panel [131598 376x241]
+PASS none(wait 1200, hold 60) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
-         202 ms  mouse down 671,744
-         232 ms  foreground notepad  0
-         280 ms  mouse up
-         295 ms  foreground before Zed::Window 655484
-         295 ms  panel [655484 376x232]
-         344 ms  panel [655484 376x576]
+         207 ms  mouse down 774,744
+         239 ms  foreground notepad  0
+         286 ms  mouse up
+         302 ms  foreground before Zed::Window 262670
+         303 ms  panel [262670 376x157]
+         349 ms  panel [262670 376x165]
+PASS none(wait 1200, hold 10) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         204 ms  mouse down 774,744
+         232 ms  mouse up
+         236 ms  foreground notepad  0
+         254 ms  foreground before Zed::Window 393742
+         254 ms  panel [393742 376x165]
+PASS none(wait 1200, hold 60) -> speed : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         204 ms  mouse down 671,744
+         224 ms  foreground notepad  0
+         283 ms  mouse up
+         299 ms  foreground before Zed::Window 524814
+         299 ms  panel [524814 376x232]
+         378 ms  panel [524814 376x576]
 PASS none(wait 1200, hold 10) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
          201 ms  mouse down 671,744
-         240 ms  foreground notepad  0
-         241 ms  mouse up
-         256 ms  foreground before Zed::Window 786556
-         257 ms  panel [786556 376x576]
+         239 ms  foreground notepad  0
+         239 ms  mouse up
+         254 ms  foreground before Zed::Window 655886
+         254 ms  panel [655886 376x576]
 PASS sound(wait 1200, hold 60) -> volume : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         204 ms  mouse down 894,744
-         210 ms  foreground notepad  0
-         221 ms  foreground explorer Shell_TrayWnd 196738
-         270 ms  mouse up
-         287 ms  foreground ShellHost ControlCenterWindow 131188
-        1727 ms  mouse down 746,744
-        1759 ms  foreground ShellHost  0
-        1815 ms  mouse up
-        1826 ms  foreground before Zed::Window 197102
-        1826 ms  panel [197102 376x116]
-        1839 ms  panel [197102 376x241]
-PASS sound(wait 1200, hold 10) -> volume : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         207 ms  mouse down 894,744
-         239 ms  foreground explorer Shell_TrayWnd 196738
-         286 ms  mouse up
-         290 ms  foreground ShellHost ControlCenterWindow 131188
-        1689 ms  mouse down 746,744
-        1716 ms  foreground ShellHost  0
-        1728 ms  mouse up
-        1743 ms  foreground before Zed::Window 262638
-        1743 ms  panel [262638 376x241]
-PASS sound(wait 100, hold 60) -> volume : panel stays open
-           0 ms  foreground notepad Notepad 393244
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
          205 ms  mouse down 894,744
          223 ms  foreground notepad  0
-         237 ms  foreground explorer Shell_TrayWnd 196738
-         285 ms  mouse up
-         288 ms  foreground ShellHost ControlCenterWindow 131188
-         601 ms  mouse down 746,744
-         633 ms  foreground ShellHost  0
-         681 ms  mouse up
-         697 ms  foreground before Zed::Window 328174
-         697 ms  panel [328174 376x241]
-PASS sound(wait 1200, hold 60) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         202 ms  mouse down 894,744
-         222 ms  foreground explorer Shell_TrayWnd 196738
-         269 ms  mouse up
-         285 ms  foreground ShellHost ControlCenterWindow 131188
-        1679 ms  mouse down 774,744
-        1710 ms  foreground ShellHost  0
-        1756 ms  mouse up
-        1774 ms  foreground before Zed::Window 393710
-        1775 ms  panel [393710 376x165]
-PASS sound(wait 1200, hold 10) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         205 ms  mouse down 894,744
-         237 ms  foreground explorer Shell_TrayWnd 196738
-         285 ms  mouse up
-         301 ms  foreground ShellHost ControlCenterWindow 131188
-        1687 ms  mouse down 774,744
-        1726 ms  foreground ShellHost  0
-        1726 ms  mouse up
-        1742 ms  foreground before Zed::Window 459246
-        1743 ms  panel [459246 376x165]
-PASS sound(wait 100, hold 60) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         202 ms  mouse down 894,744
-         220 ms  foreground explorer Shell_TrayWnd 196738
-         279 ms  mouse up
-         295 ms  foreground ShellHost ControlCenterWindow 131188
-         597 ms  mouse down 774,744
-         617 ms  foreground ShellHost  0
-         675 ms  mouse up
-         684 ms  foreground before Zed::Window 524782
-         685 ms  panel [524782 376x116]
-         693 ms  panel [524782 376x165]
-PASS sound(wait 1200, hold 60) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         209 ms  mouse down 894,744
-         230 ms  foreground explorer Shell_TrayWnd 196738
-         290 ms  mouse up
-         293 ms  foreground ShellHost ControlCenterWindow 131188
-        1700 ms  mouse down 671,744
-        1720 ms  foreground ShellHost  0
-        1778 ms  mouse up
-        1795 ms  foreground before Zed::Window 590318
-        1795 ms  panel [590318 376x576]
-PASS sound(wait 1200, hold 10) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         205 ms  mouse down 894,744
-         237 ms  foreground explorer Shell_TrayWnd 196738
+         237 ms  foreground explorer Shell_TrayWnd 589844
          284 ms  mouse up
-         289 ms  foreground ShellHost ControlCenterWindow 131188
-        1696 ms  mouse down 671,744
-        1728 ms  foreground ShellHost  0
-        1729 ms  mouse up
-        1744 ms  foreground before Zed::Window 655854
-        1745 ms  panel [655854 376x232]
-        1749 ms  panel [655854 376x576]
-PASS sound(wait 100, hold 60) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
+         304 ms  foreground ShellHost ControlCenterWindow 196708
+        1742 ms  mouse down 746,744
+        1763 ms  foreground ShellHost  0
+        1823 ms  mouse up
+        1838 ms  foreground before Zed::Window 196942
+        1839 ms  panel [196942 376x116]
+        1855 ms  panel [196942 376x241]
+PASS sound(wait 1200, hold 10) -> volume : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         205 ms  mouse down 894,744
+         237 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         289 ms  foreground ShellHost ControlCenterWindow 196708
+        1687 ms  mouse down 746,744
+        1721 ms  mouse up
+        1724 ms  foreground ShellHost  0
+        1741 ms  foreground before Zed::Window 262478
+        1741 ms  panel [262478 376x241]
+PASS sound(wait 100, hold 60) -> volume : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         205 ms  mouse down 894,744
+         237 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         288 ms  foreground ShellHost ControlCenterWindow 196708
+         596 ms  mouse down 746,744
+         622 ms  foreground ShellHost  0
+         680 ms  mouse up
+         696 ms  foreground before Zed::Window 328014
+         696 ms  panel [328014 376x241]
+PASS sound(wait 1200, hold 60) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         202 ms  mouse down 894,744
+         220 ms  foreground explorer Shell_TrayWnd 589844
+         268 ms  mouse up
+         283 ms  foreground ShellHost ControlCenterWindow 196708
+        1675 ms  mouse down 774,744
+        1707 ms  foreground ShellHost  0
+        1755 ms  mouse up
+        1771 ms  foreground before Zed::Window 524622
+        1771 ms  panel [524622 376x165]
+PASS sound(wait 1200, hold 10) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
          201 ms  mouse down 894,744
-         239 ms  foreground explorer Shell_TrayWnd 196738
-         287 ms  mouse up
-         303 ms  foreground ShellHost ControlCenterWindow 131188
-         598 ms  mouse down 671,744
-         620 ms  foreground ShellHost  0
-         668 ms  mouse up
-         683 ms  foreground before Zed::Window 721390
-         683 ms  panel [721390 376x576]
-PASS clock(wait 1200, hold 60) -> volume : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         205 ms  mouse down 950,744
-         237 ms  foreground explorer Shell_TrayWnd 196738
-         284 ms  mouse up
-         982 ms  foreground explorer  0
-        1425 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 66064
-        1739 ms  mouse down 746,744
-        1774 ms  foreground ShellExperienceHost  0
-        1819 ms  mouse up
-        1841 ms  foreground before Zed::Window 66096
-        1841 ms  panel [66096 376x241]
-PASS clock(wait 1200, hold 10) -> volume : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         206 ms  mouse down 950,744
-         238 ms  foreground explorer Shell_TrayWnd 196738
-         286 ms  mouse up
-         306 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 66064
-        1695 ms  mouse down 746,744
-        1723 ms  mouse up
-        1727 ms  foreground ShellExperienceHost  0
-        1743 ms  foreground before Zed::Window 393776
-        1743 ms  panel [393776 376x241]
-PASS clock(wait 100, hold 60) -> volume : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         209 ms  mouse down 950,744
-         241 ms  foreground explorer Shell_TrayWnd 196738
-         290 ms  mouse up
-         305 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 66064
-         590 ms  mouse down 746,744
-         620 ms  foreground ShellExperienceHost  0
-         666 ms  mouse up
-         685 ms  foreground before Zed::Window 1114678
-         685 ms  panel [1114678 376x241]
-PASS clock(wait 1200, hold 60) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         205 ms  mouse down 950,744
-         226 ms  foreground explorer Shell_TrayWnd 196738
+         225 ms  foreground explorer Shell_TrayWnd 589844
          285 ms  mouse up
-         300 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 66064
-        1688 ms  mouse down 774,744
-        1716 ms  foreground ShellExperienceHost  0
-        1775 ms  mouse up
-        1792 ms  foreground before Zed::Window 1376822
-        1792 ms  panel [1376822 376x165]
-PASS clock(wait 1200, hold 10) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
+         289 ms  foreground ShellHost ControlCenterWindow 196708
+        1709 ms  mouse down 774,744
+        1741 ms  foreground ShellHost  0
+        1742 ms  mouse up
+        1758 ms  foreground before Zed::Window 721230
+        1758 ms  panel [721230 376x165]
+PASS sound(wait 100, hold 60) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
-         214 ms  mouse down 950,744
-         234 ms  foreground explorer Shell_TrayWnd 196738
+         202 ms  mouse down 894,744
+         231 ms  foreground explorer Shell_TrayWnd 589844
+         279 ms  mouse up
+         296 ms  foreground ShellHost ControlCenterWindow 196708
+         590 ms  mouse down 774,744
+         632 ms  foreground ShellHost  0
+         691 ms  mouse up
+         707 ms  foreground before Zed::Window 917838
+         707 ms  panel [917838 376x165]
+PASS sound(wait 1200, hold 60) -> speed : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         207 ms  mouse down 894,744
+         239 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         290 ms  foreground ShellHost ControlCenterWindow 196708
+        1695 ms  mouse down 671,744
+        1726 ms  foreground ShellHost  0
+        1774 ms  mouse up
+        1790 ms  foreground before Zed::Window 1114446
+        1790 ms  panel [1114446 376x576]
+PASS sound(wait 1200, hold 10) -> speed : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         215 ms  mouse down 894,744
+         234 ms  foreground notepad  0
+         246 ms  foreground explorer Shell_TrayWnd 589844
+         294 ms  mouse up
+         310 ms  foreground ShellHost ControlCenterWindow 196708
+        1697 ms  mouse down 671,744
+        1738 ms  foreground ShellHost  0
+        1750 ms  mouse up
+        1766 ms  foreground before Zed::Window 1179982
+        1766 ms  panel [1179982 376x576]
+PASS sound(wait 100, hold 60) -> speed : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         213 ms  mouse down 894,744
+         244 ms  foreground explorer Shell_TrayWnd 589844
          292 ms  mouse up
-         298 ms  foreground explorer  0
-         309 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 66064
-        1702 ms  mouse down 774,744
-        1734 ms  foreground ShellExperienceHost  0
-        1734 ms  mouse up
-        1753 ms  foreground before Zed::Window 2359858
-        1753 ms  panel [2359858 376x165]
-PASS clock(wait 100, hold 60) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
+         308 ms  foreground ShellHost ControlCenterWindow 196708
+         609 ms  mouse down 671,744
+         641 ms  foreground ShellHost  0
+         689 ms  mouse up
+         704 ms  foreground before Zed::Window 1245518
+         705 ms  panel [1245518 376x528]
+PASS clock(wait 1200, hold 60) -> volume : panel stays open
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
          205 ms  mouse down 950,744
-         225 ms  foreground explorer Shell_TrayWnd 196738
-         283 ms  mouse up
-         288 ms  foreground explorer  0
-         316 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 66064
-         595 ms  mouse down 774,744
-         605 ms  foreground ShellExperienceHost  0
-         664 ms  mouse up
-         680 ms  foreground before Zed::Window 2228796
-         680 ms  panel [2228796 376x165]
-PASS clock(wait 1200, hold 60) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         215 ms  mouse down 950,744
-         250 ms  foreground explorer Shell_TrayWnd 196738
-         309 ms  mouse up
-         318 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 66064
-        1711 ms  mouse down 671,744
-        1736 ms  foreground ShellExperienceHost  0
-        1782 ms  mouse up
-        1792 ms  foreground before Zed::Window 1573428
-        1792 ms  panel [1573428 376x116]
-        1842 ms  panel [1573428 376x528]
-PASS clock(wait 1200, hold 10) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         206 ms  mouse down 950,744
-         237 ms  foreground explorer Shell_TrayWnd 196738
+         225 ms  foreground explorer Shell_TrayWnd 589844
          285 ms  mouse up
-         301 ms  foreground explorer  0
-         317 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 66064
-        1693 ms  mouse down 671,744
+        1157 ms  foreground explorer  0
+        1394 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 131638
+        1775 ms  mouse down 746,744
+        1795 ms  foreground ShellExperienceHost  0
+        1853 ms  mouse up
+        1875 ms  foreground before Zed::Window 393818
+        1875 ms  panel [393818 376x241]
+PASS clock(wait 1200, hold 10) -> volume : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         205 ms  mouse down 950,744
+         237 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         300 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 131638
+        1693 ms  mouse down 746,744
         1725 ms  foreground ShellExperienceHost  0
-        1726 ms  mouse up
-        1744 ms  foreground before Zed::Window 721428
-        1744 ms  panel [721428 376x232]
-        1757 ms  panel [721428 376x528]
-PASS clock(wait 100, hold 60) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
+        1725 ms  mouse up
+        1742 ms  foreground before Zed::Window 262736
+        1743 ms  panel [262736 376x241]
+PASS clock(wait 100, hold 60) -> volume : panel stays open
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
          201 ms  mouse down 950,744
-         236 ms  foreground explorer Shell_TrayWnd 196738
-         285 ms  mouse up
-         301 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 66064
-         601 ms  mouse down 671,744
-         649 ms  foreground ShellExperienceHost  0
-         696 ms  mouse up
-         717 ms  foreground before Zed::Window 2818612
-         717 ms  panel [2818612 376x232]
-         733 ms  panel [2818612 376x528]
-PASS start(wait 1200, hold 60) -> volume : panel stays open
-           0 ms  foreground notepad Notepad 393244
+         229 ms  foreground explorer Shell_TrayWnd 589844
+         277 ms  mouse up
+         293 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 131638
+         592 ms  mouse down 746,744
+         624 ms  foreground ShellExperienceHost  0
+         672 ms  mouse up
+         691 ms  foreground before Zed::Window 459344
+         691 ms  panel [459344 376x241]
+PASS clock(wait 1200, hold 60) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
-         205 ms  mouse down 265,744
-         237 ms  foreground explorer Shell_TrayWnd 196738
-         285 ms  mouse up
-         303 ms  foreground SearchHost Windows.UI.Core.CoreWindow 65844
-        1742 ms  mouse down 746,744
-        1774 ms  foreground SearchHost  0
-        1822 ms  mouse up
-        1838 ms  foreground before Zed::Window 1638932
-        1838 ms  panel [1638932 376x241]
-PASS start(wait 1200, hold 10) -> volume : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         202 ms  mouse down 265,744
-         239 ms  foreground explorer Shell_TrayWnd 196738
-         287 ms  mouse up
-         306 ms  foreground SearchHost Windows.UI.Core.CoreWindow 65844
-        1696 ms  mouse down 746,744
-        1716 ms  foreground SearchHost  0
-        1728 ms  mouse up
-        1746 ms  foreground before Zed::Window 1966612
-        1746 ms  panel [1966612 376x241]
-PASS start(wait 100, hold 60) -> volume : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         203 ms  mouse down 265,744
-         235 ms  foreground explorer Shell_TrayWnd 196738
+         205 ms  mouse down 950,744
+         225 ms  foreground explorer Shell_TrayWnd 589844
          283 ms  mouse up
-         302 ms  foreground SearchHost Windows.UI.Core.CoreWindow 65844
-         595 ms  mouse down 746,744
-         604 ms  foreground SearchHost  0
-         663 ms  mouse up
-         680 ms  foreground before Zed::Window 4588092
-         680 ms  panel [4588092 376x241]
-PASS start(wait 1200, hold 60) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
+         301 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 131638
+        1690 ms  mouse down 774,744
+        1714 ms  foreground ShellExperienceHost  0
+        1773 ms  mouse up
+        1789 ms  foreground before Zed::Window 328288
+        1789 ms  panel [328288 376x165]
+PASS clock(wait 1200, hold 10) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         205 ms  mouse down 950,744
+         237 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         300 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 131638
+        1693 ms  mouse down 774,744
+        1722 ms  mouse up
+        1725 ms  foreground ShellExperienceHost  0
+        1744 ms  foreground before Zed::Window 524888
+        1744 ms  panel [524888 376x165]
+PASS clock(wait 100, hold 60) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         205 ms  mouse down 950,744
+         237 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         301 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 131638
+         600 ms  mouse down 774,744
+         631 ms  foreground ShellExperienceHost  0
+         677 ms  mouse up
+         699 ms  foreground before Zed::Window 1770064
+         699 ms  panel [1770064 376x165]
+PASS clock(wait 1200, hold 60) -> speed : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         215 ms  mouse down 950,744
+         247 ms  foreground explorer Shell_TrayWnd 589844
+         295 ms  mouse up
+         311 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 131638
+        1703 ms  mouse down 671,744
+        1735 ms  foreground ShellExperienceHost  0
+        1783 ms  mouse up
+        1798 ms  foreground before Zed::Window 983566
+        1799 ms  panel [983566 376x232]
+        1806 ms  panel [983566 376x528]
+PASS clock(wait 1200, hold 10) -> speed : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         205 ms  mouse down 950,744
+         237 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         301 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 131638
+        1693 ms  mouse down 671,744
+        1713 ms  foreground ShellExperienceHost  0
+        1725 ms  mouse up
+        1746 ms  foreground before Zed::Window 393794
+        1746 ms  panel [393794 376x232]
+        1749 ms  panel [393794 376x528]
+PASS clock(wait 100, hold 60) -> speed : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         204 ms  mouse down 950,744
+         236 ms  foreground explorer Shell_TrayWnd 589844
+         282 ms  mouse up
+         288 ms  foreground explorer  0
+         305 ms  foreground ShellExperienceHost Windows.UI.Core.CoreWindow 131638
+         600 ms  mouse down 671,744
+         632 ms  foreground ShellExperienceHost  0
+         678 ms  mouse up
+         698 ms  foreground before Zed::Window 1638926
+         698 ms  panel [1638926 376x232]
+         711 ms  panel [1638926 376x528]
+PASS start(wait 1200, hold 60) -> volume : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         204 ms  mouse down 265,744
+         224 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         336 ms  foreground SearchHost Windows.UI.Core.CoreWindow 196916
+        1740 ms  mouse down 746,744
+        1772 ms  foreground SearchHost  0
+        1820 ms  mouse up
+        1835 ms  foreground before Zed::Window 131684
+        1836 ms  panel [131684 376x241]
+PASS start(wait 1200, hold 10) -> volume : panel stays open
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
          205 ms  mouse down 265,744
-         225 ms  foreground explorer Shell_TrayWnd 196738
-         284 ms  mouse up
-         305 ms  foreground SearchHost Windows.UI.Core.CoreWindow 65844
-        1695 ms  mouse down 774,744
-        1742 ms  foreground SearchHost  0
-        1790 ms  mouse up
-        1813 ms  foreground before Zed::Window 2884116
-        1813 ms  panel [2884116 376x165]
-PASS start(wait 1200, hold 10) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
+         237 ms  foreground explorer Shell_TrayWnd 589844
+         283 ms  mouse up
+         293 ms  foreground explorer  0
+         305 ms  foreground SearchHost Windows.UI.Core.CoreWindow 196916
+        1685 ms  mouse down 746,744
+        1711 ms  foreground SearchHost  0
+        1712 ms  mouse up
+        1729 ms  foreground before Zed::Window 197204
+        1729 ms  panel [197204 376x241]
+PASS start(wait 100, hold 60) -> volume : panel stays open
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
-         210 ms  mouse down 265,744
-         243 ms  foreground explorer Shell_TrayWnd 196738
-         291 ms  mouse up
-         307 ms  foreground SearchHost Windows.UI.Core.CoreWindow 65844
-        1702 ms  mouse down 774,744
-        1734 ms  foreground SearchHost  0
-        1734 ms  mouse up
-        1751 ms  foreground before Zed::Window 4457002
-        1751 ms  panel [4457002 376x165]
-PASS start(wait 100, hold 60) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         206 ms  mouse down 265,744
-         226 ms  foreground explorer Shell_TrayWnd 196738
-         287 ms  mouse up
-         303 ms  foreground SearchHost Windows.UI.Core.CoreWindow 65844
-         591 ms  mouse down 774,744
-         618 ms  foreground SearchHost  0
-         666 ms  mouse up
-         675 ms  foreground before Zed::Window 3736084
-         675 ms  panel [3736084 376x116]
-         683 ms  panel [3736084 376x165]
-PASS start(wait 1200, hold 60) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
+         215 ms  mouse down 265,744
+         235 ms  foreground explorer Shell_TrayWnd 589844
+         294 ms  mouse up
+         311 ms  foreground explorer  0
+         331 ms  foreground SearchHost Windows.UI.Core.CoreWindow 196916
+         595 ms  mouse down 746,744
+         625 ms  foreground SearchHost  0
+         673 ms  mouse up
+         690 ms  foreground before Zed::Window 262740
+         690 ms  panel [262740 376x241]
+PASS start(wait 1200, hold 60) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
          213 ms  mouse down 265,744
-         231 ms  foreground notepad  0
-         245 ms  foreground explorer Shell_TrayWnd 196738
+         245 ms  foreground explorer Shell_TrayWnd 589844
          293 ms  mouse up
-         312 ms  foreground SearchHost Windows.UI.Core.CoreWindow 65844
-        1703 ms  mouse down 671,744
-        1735 ms  foreground SearchHost  0
-        1783 ms  mouse up
-        1800 ms  foreground before Zed::Window 131654
-        1801 ms  panel [131654 376x232]
-        1815 ms  panel [131654 376x480]
-PASS start(wait 1200, hold 10) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
+         310 ms  foreground SearchHost Windows.UI.Core.CoreWindow 196916
+        1699 ms  mouse down 774,744
+        1734 ms  foreground SearchHost  0
+        1780 ms  mouse up
+        1804 ms  foreground before Zed::Window 262482
+        1804 ms  panel [262482 376x165]
+PASS start(wait 1200, hold 10) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
          201 ms  mouse down 265,744
-         233 ms  foreground explorer Shell_TrayWnd 196738
-         281 ms  mouse up
-         289 ms  foreground explorer  0
-         299 ms  foreground SearchHost Windows.UI.Core.CoreWindow 65844
+         237 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         301 ms  foreground SearchHost Windows.UI.Core.CoreWindow 196916
+        1690 ms  mouse down 774,744
+        1707 ms  mouse up
+        1710 ms  foreground SearchHost  0
+        1715 ms  foreground before Zed::Window 328018
+        1715 ms  panel [328018 376x116]
+        1728 ms  panel [328018 376x165]
+PASS start(wait 100, hold 60) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         215 ms  mouse down 265,744
+         235 ms  foreground explorer Shell_TrayWnd 589844
+         295 ms  mouse up
+         311 ms  foreground SearchHost Windows.UI.Core.CoreWindow 196916
+         611 ms  mouse down 774,744
+         643 ms  foreground SearchHost  0
+         691 ms  mouse up
+         707 ms  foreground before Zed::Window 393554
+         708 ms  panel [393554 376x165]
+PASS start(wait 1200, hold 60) -> speed : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         205 ms  mouse down 265,744
+         237 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         301 ms  foreground SearchHost Windows.UI.Core.CoreWindow 196916
+        1687 ms  mouse down 671,744
+        1724 ms  foreground SearchHost  0
+        1770 ms  mouse up
+        1792 ms  foreground before Zed::Window 459090
+        1792 ms  panel [459090 376x232]
+        1804 ms  panel [459090 376x528]
+PASS start(wait 1200, hold 10) -> speed : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         201 ms  mouse down 265,744
+         237 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         306 ms  foreground SearchHost Windows.UI.Core.CoreWindow 196916
         1690 ms  mouse down 671,744
-        1737 ms  foreground SearchHost  0
-        1738 ms  mouse up
-        1757 ms  foreground before Zed::Window 4456980
-        1758 ms  panel [4456980 376x232]
-        1769 ms  panel [4456980 376x432]
+        1721 ms  mouse up
+        1724 ms  foreground SearchHost  0
+        1742 ms  foreground before Zed::Window 524626
+        1742 ms  panel [524626 376x232]
+        1756 ms  panel [524626 376x528]
 PASS start(wait 100, hold 60) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
-         206 ms  mouse down 265,744
-         237 ms  foreground explorer Shell_TrayWnd 196738
-         286 ms  mouse up
-         302 ms  foreground SearchHost Windows.UI.Core.CoreWindow 65844
-         598 ms  mouse down 671,744
-         622 ms  foreground SearchHost  0
-         682 ms  mouse up
-         699 ms  foreground before Zed::Window 4522516
-         699 ms  panel [4522516 376x232]
-         713 ms  panel [4522516 376x432]
-PASS overflow(wait 1200, hold 60) -> volume : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         205 ms  mouse down 805,744
-         237 ms  foreground explorer Shell_TrayWnd 196738
-         285 ms  mouse up
-         305 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-        1739 ms  mouse down 746,744
-        1823 ms  mouse up
-        1840 ms  foreground before Zed::Window 852032
-        1840 ms  panel [852032 376x241]
-PASS overflow -> volume : stays open while the mouse moves onto it
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         206 ms  mouse down 805,744
-         238 ms  foreground explorer Shell_TrayWnd 196738
-         286 ms  mouse up
-         301 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-        1501 ms  mouse down 746,744
-        1583 ms  mouse up
-        1601 ms  foreground before Zed::Window 197194
-        1601 ms  panel [197194 376x241]
-PASS overflow -> volume : click outside then closes
-           0 ms  foreground before Zed::Window 197194
-           0 ms  panel [197194 376x241]
-         205 ms  mouse down 140,450
-         237 ms  foreground notepad Notepad 393244
-         237 ms  panel none
-         285 ms  mouse up
-FAIL overflow(wait 1200, hold 10) -> volume : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         207 ms  mouse down 805,744
-         239 ms  foreground explorer Shell_TrayWnd 196738
-         287 ms  mouse up
-         302 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-        1697 ms  mouse down 746,744
-        1742 ms  mouse up
-        1761 ms  foreground before Zed::Window 262696
-        1777 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-PASS overflow -> volume : second click opens
-FAIL overflow -> volume : click outside then closes
-           0 ms  foreground before Zed::Window 328232
-           1 ms  panel [328232 376x241]
-         202 ms  mouse down 140,450
-         234 ms  foreground notepad Notepad 393244
-         234 ms  panel none
-         281 ms  mouse up
-FAIL overflow(wait 100, hold 60) -> volume : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         210 ms  mouse down 805,744
-         241 ms  foreground explorer Shell_TrayWnd 196738
-         289 ms  mouse up
-         305 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-         607 ms  mouse down 746,744
-         686 ms  mouse up
-         701 ms  foreground before Zed::Window 393768
-         702 ms  panel [393768 376x241]
-         719 ms  panel none
-         732 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-PASS overflow(wait 1200, hold 60) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         207 ms  mouse down 805,744
-         227 ms  foreground explorer Shell_TrayWnd 196738
-         285 ms  mouse up
-         291 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-        1686 ms  mouse down 774,744
-        1762 ms  mouse up
-        1779 ms  foreground before Zed::Window 1180238
-        1779 ms  panel [1180238 376x165]
-PASS overflow -> display : stays open while the mouse moves onto it
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         202 ms  mouse down 805,744
-         235 ms  foreground explorer Shell_TrayWnd 196738
-         281 ms  mouse up
-         287 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-        1487 ms  mouse down 774,744
-        1565 ms  mouse up
-        1584 ms  foreground before Zed::Window 131628
-        1584 ms  panel [131628 376x165]
-PASS overflow -> display : click outside then closes
-           0 ms  foreground before Zed::Window 131628
-           0 ms  panel [131628 376x165]
-         201 ms  mouse down 140,450
-         237 ms  foreground notepad Notepad 393244
-         237 ms  panel none
-         284 ms  mouse up
-FAIL overflow(wait 1200, hold 10) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         205 ms  mouse down 805,744
-         237 ms  foreground explorer Shell_TrayWnd 196738
+         201 ms  mouse down 265,744
+         237 ms  foreground explorer Shell_TrayWnd 589844
          283 ms  mouse up
-         288 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-        1695 ms  mouse down 774,744
-        1724 ms  mouse up
-        1731 ms  panel [197164 376x116]
-        1735 ms  foreground before Zed::Window 197164
-        1735 ms  panel [197164 376x165]
-        1745 ms  panel none
-        1759 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-PASS overflow -> display : second click opens
-FAIL overflow -> display : click outside then closes
-           0 ms  foreground before Zed::Window 262700
-           0 ms  panel [262700 376x165]
-         204 ms  mouse down 140,450
-         224 ms  foreground notepad Notepad 393244
-         237 ms  panel none
-         282 ms  mouse up
-FAIL overflow(wait 100, hold 60) -> display : panel stays open
-           0 ms  foreground notepad Notepad 393244
+         305 ms  foreground SearchHost Windows.UI.Core.CoreWindow 196916
+         587 ms  mouse down 671,744
+         606 ms  foreground SearchHost  0
+         665 ms  mouse up
+         683 ms  foreground before Zed::Window 590162
+         683 ms  panel [590162 376x232]
+         697 ms  panel [590162 376x528]
+PASS overflow(wait 1200, hold 60) -> volume : panel stays open
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
-         202 ms  mouse down 805,744
-         224 ms  foreground notepad  0
-         237 ms  foreground explorer Shell_TrayWnd 196738
+         215 ms  mouse down 805,744
+         247 ms  foreground explorer Shell_TrayWnd 589844
+         294 ms  mouse up
+         314 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+        1751 ms  mouse down 746,744
+        1831 ms  mouse up
+        1846 ms  foreground before Zed::Window 262258
+        1846 ms  panel [262258 376x241]
+PASS overflow -> volume : stays open while the mouse moves onto it
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         205 ms  mouse down 805,744
+         225 ms  foreground explorer Shell_TrayWnd 589844
          285 ms  mouse up
-         289 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-         601 ms  mouse down 774,744
-         681 ms  mouse up
-         697 ms  foreground before Zed::Window 328236
-         697 ms  panel [328236 376x165]
-         711 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-         711 ms  panel none
-PASS overflow(wait 1200, hold 60) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         206 ms  mouse down 805,744
-         239 ms  foreground explorer Shell_TrayWnd 196738
-         286 ms  mouse up
-         302 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-        1688 ms  mouse down 671,744
-        1760 ms  mouse up
-        1777 ms  foreground before Zed::Window 983104
-        1777 ms  panel [983104 376x116]
-        1793 ms  panel [983104 376x528]
-PASS overflow -> speed : stays open while the mouse moves onto it
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         206 ms  mouse down 805,744
-         238 ms  foreground explorer Shell_TrayWnd 196738
-         286 ms  mouse up
-         289 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-        1491 ms  mouse down 671,744
-        1571 ms  mouse up
-        1587 ms  foreground before Zed::Window 590376
-        1588 ms  panel [590376 376x116]
-        1591 ms  panel [590376 376x528]
-PASS overflow -> speed : click outside then closes
-           0 ms  foreground before Zed::Window 590376
-           0 ms  panel [590376 376x528]
-         202 ms  mouse down 140,450
-         225 ms  foreground notepad Notepad 393244
-         229 ms  panel none
-         284 ms  mouse up
-FAIL overflow(wait 1200, hold 10) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
-           0 ms  panel none
-         200 ms  mouse down 805,744
-         233 ms  foreground explorer Shell_TrayWnd 196738
-         282 ms  mouse up
-         297 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-        1704 ms  mouse down 671,744
-        1736 ms  mouse up
-        1759 ms  foreground before Zed::Window 3015220
-        1760 ms  panel [3015220 376x232]
-        1772 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-        1772 ms  panel none
-PASS overflow -> speed : second click opens
-FAIL overflow -> speed : click outside then closes
-           0 ms  foreground before Zed::Window 3080756
-           0 ms  panel [3080756 376x480]
-         203 ms  mouse down 140,450
-         223 ms  foreground notepad Notepad 393244
+         289 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+        1503 ms  mouse down 746,744
+        1583 ms  mouse up
+        1599 ms  foreground before Zed::Window 655966
+        1599 ms  panel [655966 376x241]
+PASS overflow -> volume : click outside then closes
+           0 ms  foreground before Zed::Window 655966
+           0 ms  panel [655966 376x241]
+         200 ms  mouse down 140,450
+         236 ms  foreground notepad Notepad 131472
          236 ms  panel none
-         284 ms  mouse up
-FAIL overflow(wait 100, hold 60) -> speed : panel stays open
-           0 ms  foreground notepad Notepad 393244
+         283 ms  mouse up
+FAIL overflow(wait 1200, hold 10) -> volume : panel stays open
+           0 ms  foreground notepad Notepad 131472
            0 ms  panel none
          201 ms  mouse down 805,744
-         217 ms  foreground explorer Shell_TrayWnd 196738
-         263 ms  mouse up
-         281 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-         576 ms  mouse down 671,744
-         661 ms  mouse up
-         676 ms  foreground before Zed::Window 3146292
-         677 ms  panel [3146292 376x232]
-         681 ms  panel [3146292 376x480]
-         685 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 4588052
-         685 ms  panel none
+         224 ms  foreground explorer Shell_TrayWnd 589844
+         284 ms  mouse up
+         300 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+        1694 ms  mouse down 746,744
+        1725 ms  mouse up
+        1741 ms  foreground before Zed::Window 197222
+        1741 ms  panel [197222 376x241]
+        1745 ms  foreground before  0
+        1745 ms  panel none
+        1757 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+PASS overflow -> volume : second click opens
+FAIL overflow -> volume : click outside then closes
+           0 ms  foreground before Zed::Window 262758
+           0 ms  panel [262758 376x241]
+         201 ms  mouse down 140,450
+         236 ms  foreground notepad Notepad 131472
+         236 ms  panel none
+         282 ms  mouse up
+FAIL overflow(wait 100, hold 60) -> volume : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         207 ms  mouse down 805,744
+         239 ms  foreground explorer Shell_TrayWnd 589844
+         287 ms  mouse up
+         302 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+         603 ms  mouse down 746,744
+         683 ms  mouse up
+         699 ms  foreground before Zed::Window 328294
+         699 ms  panel [328294 376x241]
+         703 ms  panel none
+         707 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+PASS overflow(wait 1200, hold 60) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         213 ms  mouse down 805,744
+         245 ms  foreground explorer Shell_TrayWnd 589844
+         292 ms  mouse up
+         307 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+        1700 ms  mouse down 774,744
+        1778 ms  mouse up
+        1797 ms  foreground before Zed::Window 393830
+        1797 ms  panel [393830 376x165]
+PASS overflow -> display : stays open while the mouse moves onto it
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         204 ms  mouse down 805,744
+         236 ms  foreground explorer Shell_TrayWnd 589844
+         284 ms  mouse up
+         287 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+        1498 ms  mouse down 774,744
+        1579 ms  mouse up
+        1598 ms  foreground before Zed::Window 2622032
+        1598 ms  panel [2622032 376x165]
+PASS overflow -> display : click outside then closes
+           0 ms  foreground before Zed::Window 2622032
+           0 ms  panel [2622032 376x165]
+         205 ms  mouse down 140,450
+         225 ms  foreground notepad Notepad 131472
+         229 ms  panel none
+         283 ms  mouse up
+FAIL overflow(wait 1200, hold 10) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         205 ms  mouse down 805,744
+         237 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         289 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+        1689 ms  mouse down 774,744
+        1724 ms  mouse up
+        1741 ms  foreground before Zed::Window 2687568
+        1741 ms  panel [2687568 376x165]
+        1756 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+        1757 ms  panel none
+PASS overflow -> display : second click opens
+FAIL overflow -> display : click outside then closes
+           0 ms  foreground before Zed::Window 393796
+           0 ms  panel [393796 376x165]
+         201 ms  mouse down 140,450
+         233 ms  foreground notepad Notepad 131472
+         233 ms  panel none
+         281 ms  mouse up
+FAIL overflow(wait 100, hold 60) -> display : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         201 ms  mouse down 805,744
+         236 ms  foreground explorer Shell_TrayWnd 589844
+         284 ms  mouse up
+         288 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+         597 ms  mouse down 774,744
+         678 ms  mouse up
+         696 ms  foreground before Zed::Window 459332
+         696 ms  panel [459332 376x165]
+         712 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+         712 ms  panel none
+PASS overflow(wait 1200, hold 60) -> speed : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         205 ms  mouse down 805,744
+         225 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         288 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+        1692 ms  mouse down 671,744
+        1771 ms  mouse up
+        1787 ms  foreground before Zed::Window 524868
+        1787 ms  panel [524868 376x232]
+        1803 ms  panel [524868 376x528]
+PASS overflow -> speed : stays open while the mouse moves onto it
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         201 ms  mouse down 805,744
+         221 ms  foreground explorer Shell_TrayWnd 589844
+         269 ms  mouse up
+         271 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+        1484 ms  mouse down 671,744
+        1549 ms  mouse up
+        1566 ms  foreground before Zed::Window 590404
+        1566 ms  panel [590404 376x232]
+        1570 ms  panel [590404 376x528]
+PASS overflow -> speed : click outside then closes
+           0 ms  foreground before Zed::Window 590404
+           0 ms  panel [590404 376x528]
+         201 ms  mouse down 140,450
+         236 ms  foreground notepad Notepad 131472
+         236 ms  panel none
+         284 ms  mouse up
+FAIL overflow(wait 1200, hold 10) -> speed : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         201 ms  mouse down 805,744
+         225 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         300 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+        1689 ms  mouse down 671,744
+        1709 ms  mouse up
+        1723 ms  foreground before Zed::Window 655940
+        1723 ms  panel [655940 376x232]
+        1730 ms  panel none
+        1739 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+PASS overflow -> speed : second click opens
+FAIL overflow -> speed : click outside then closes
+           0 ms  foreground before Zed::Window 721476
+           0 ms  panel [721476 376x480]
+         202 ms  mouse down 140,450
+         223 ms  foreground notepad Notepad 131472
+         227 ms  panel none
+         280 ms  mouse up
+FAIL overflow(wait 100, hold 60) -> speed : panel stays open
+           0 ms  foreground notepad Notepad 131472
+           0 ms  panel none
+         205 ms  mouse down 805,744
+         225 ms  foreground explorer Shell_TrayWnd 589844
+         285 ms  mouse up
+         300 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+         601 ms  mouse down 671,744
+         681 ms  mouse up
+         696 ms  foreground before Zed::Window 787012
+         697 ms  panel [787012 376x232]
+         712 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 655698
+         712 ms  panel none
 PASS app still running
 RESULT: FAIL

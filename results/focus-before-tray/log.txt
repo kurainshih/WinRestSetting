@@ -2,58 +2,59 @@ display {X=0,Y=0,Width=1024,Height=768}  Microsoft Windows Server 2025 Datacente
 bar 
 icon 音量 at 786 683
 PASS tray 音量 : panel stays open
-           2 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 197160
+           2 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 66066
            3 ms  panel none
-         217 ms  mouse down 786,683
-         295 ms  mouse up
-         329 ms  foreground before Zed::Window 524858
-         329 ms  panel [524858 376x241]
+         208 ms  mouse down 786,683
+         272 ms  mouse up
+         288 ms  panel [66072 376x116]
+         303 ms  foreground before Zed::Window 66072
+         303 ms  panel [66072 376x241]
 FAIL tray 音量 : click outside then closes
-           0 ms  foreground before Zed::Window 524858
-           0 ms  panel [524858 376x241]
-         201 ms  mouse down 140,450
-         235 ms  foreground notepad Notepad 131476
-         281 ms  mouse up
+           0 ms  foreground before Zed::Window 66072
+           0 ms  panel [66072 376x241]
+         202 ms  mouse down 140,450
+         222 ms  foreground notepad Notepad 196986
+         280 ms  mouse up
 icon 音量 at 786 683
 FAIL tray 音量 : panel stays open
-           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 197160
-           0 ms  panel [524858 376x241]
-         204 ms  mouse down 786,683
-         282 ms  mouse up
-         299 ms  panel none
+           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 66066
+           0 ms  panel [66072 376x241]
+         200 ms  mouse down 786,683
+         275 ms  mouse up
+         281 ms  panel none
 FAIL tray 音量 : click outside then closes
-           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 197160
+           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 66066
            0 ms  panel none
-         204 ms  mouse down 140,450
-         236 ms  foreground notepad Notepad 131476
-         284 ms  mouse up
+         201 ms  mouse down 140,450
+         233 ms  foreground notepad Notepad 196986
+         281 ms  mouse up
 icon 螢幕亮度 at 746 683
 PASS tray 螢幕亮度 : panel stays open
-           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 197160
+           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 66066
            0 ms  panel none
          200 ms  mouse down 746,683
-         281 ms  mouse up
-         299 ms  foreground before Zed::Window 393702
-         299 ms  panel [393702 376x157]
-         346 ms  panel [393702 376x165]
+         270 ms  mouse up
+         288 ms  foreground before Zed::Window 196750
+         288 ms  panel [196750 376x157]
+         334 ms  panel [196750 376x165]
 FAIL tray 螢幕亮度 : click outside then closes
-           0 ms  foreground before Zed::Window 393702
-           0 ms  panel [393702 376x165]
-         200 ms  mouse down 140,450
-         236 ms  foreground notepad Notepad 131476
-         281 ms  mouse up
+           0 ms  foreground before Zed::Window 196750
+           0 ms  panel [196750 376x165]
+         201 ms  mouse down 140,450
+         234 ms  foreground notepad Notepad 196986
+         282 ms  mouse up
 icon 螢幕亮度 at 746 683
 FAIL tray 螢幕亮度 : panel stays open
-           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 197160
-           0 ms  panel [393702 376x165]
-         201 ms  mouse down 746,683
-         281 ms  mouse up
-         297 ms  panel none
+           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 66066
+           0 ms  panel [196750 376x165]
+         202 ms  mouse down 746,683
+         285 ms  mouse up
+         291 ms  panel none
 FAIL tray 螢幕亮度 : click outside then closes
-           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 197160
+           0 ms  foreground explorer TopLevelWindowForOverflowXamlIsland 66066
            0 ms  panel none
-         205 ms  mouse down 140,450
-         236 ms  foreground notepad Notepad 131476
-         283 ms  mouse up
+         201 ms  mouse down 140,450
+         234 ms  foreground notepad Notepad 196986
+         282 ms  mouse up
 PASS app still running
 RESULT: FAIL

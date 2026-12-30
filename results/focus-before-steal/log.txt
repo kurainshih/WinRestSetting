@@ -1,0 +1,161 @@
+display {X=0,Y=0,Width=1024,Height=768}  Microsoft Windows Server 2025 Datacenter 10.0.26100.0
+bar 651 720 135 48
+FAIL volume : focus stolen after 60 ms, panel stays
+           2 ms  foreground notepad Notepad 458780
+           3 ms  panel none
+         203 ms  mouse down 746,744
+         229 ms  foreground notepad  0
+         288 ms  mouse up
+         322 ms  foreground before Zed::Window 262522
+         322 ms  panel [262522 376x241]
+         354 ms  steal
+         369 ms  foreground notepad Notepad 458780
+         484 ms  stolen -> Notepad
+         484 ms  panel none
+FAIL volume : click outside then closes
+FAIL volume : focus stolen after 300 ms, panel stays
+           0 ms  foreground notepad Notepad 458780
+           0 ms  panel none
+         206 ms  mouse down 746,744
+         226 ms  foreground notepad  0
+         287 ms  mouse up
+         302 ms  foreground before Zed::Window 459224
+         302 ms  panel [459224 376x241]
+         587 ms  steal
+         589 ms  foreground notepad Notepad 458780
+         599 ms  stolen -> Notepad
+         605 ms  panel none
+FAIL volume : click outside then closes
+FAIL volume : focus stolen after 700 ms, panel stays
+           0 ms  foreground notepad Notepad 458780
+           0 ms  panel none
+         204 ms  mouse down 746,744
+         236 ms  foreground notepad  0
+         284 ms  mouse up
+         300 ms  foreground before Zed::Window 524760
+         300 ms  panel [524760 376x241]
+         985 ms  steal
+         996 ms  stolen -> Notepad
+         997 ms  foreground notepad Notepad 458780
+         997 ms  panel none
+FAIL volume : click outside then closes
+PASS volume : focus taken after 1600 ms, panel closes
+           0 ms  foreground notepad Notepad 458780
+           0 ms  panel none
+         200 ms  mouse down 746,744
+         232 ms  foreground notepad  0
+         280 ms  mouse up
+         296 ms  foreground before Zed::Window 590296
+         297 ms  panel [590296 376x241]
+        1900 ms  steal
+        1911 ms  stolen -> Notepad
+        1916 ms  foreground notepad Notepad 458780
+        1916 ms  panel none
+FAIL display : focus stolen after 60 ms, panel stays
+           0 ms  foreground notepad Notepad 458780
+           0 ms  panel none
+         206 ms  mouse down 774,744
+         239 ms  foreground notepad  0
+         285 ms  mouse up
+         302 ms  foreground before Zed::Window 655832
+         303 ms  panel [655832 376x157]
+         338 ms  panel [655832 376x165]
+         350 ms  steal
+         366 ms  foreground notepad Notepad 458780
+         382 ms  panel none
+         382 ms  stolen -> Notepad
+FAIL display : click outside then closes
+FAIL display : focus stolen after 300 ms, panel stays
+           0 ms  foreground notepad Notepad 458780
+           0 ms  panel none
+         201 ms  mouse down 774,744
+         236 ms  foreground notepad  0
+         285 ms  mouse up
+         300 ms  foreground before Zed::Window 327982
+         300 ms  panel [327982 376x165]
+         602 ms  steal
+         618 ms  foreground notepad Notepad 458780
+         619 ms  panel none
+         621 ms  stolen -> Notepad
+FAIL display : click outside then closes
+FAIL display : focus stolen after 700 ms, panel stays
+           0 ms  foreground notepad Notepad 458780
+           0 ms  panel none
+         201 ms  mouse down 774,744
+         233 ms  foreground notepad  0
+         281 ms  mouse up
+         299 ms  foreground before Zed::Window 393518
+         299 ms  panel [393518 376x165]
+         997 ms  steal
+         998 ms  foreground notepad Notepad 458780
+        1007 ms  stolen -> Notepad
+        1014 ms  panel none
+FAIL display : click outside then closes
+PASS display : focus taken after 1600 ms, panel closes
+           0 ms  foreground notepad Notepad 458780
+           0 ms  panel none
+         206 ms  mouse down 774,744
+         238 ms  foreground notepad  0
+         285 ms  mouse up
+         302 ms  foreground before Zed::Window 459054
+         302 ms  panel [459054 376x165]
+        1893 ms  steal
+        1904 ms  stolen -> Notepad
+        1909 ms  foreground notepad Notepad 458780
+        1909 ms  panel none
+FAIL speed : focus stolen after 60 ms, panel stays
+           0 ms  foreground notepad Notepad 458780
+           0 ms  panel none
+         206 ms  mouse down 671,744
+         227 ms  foreground notepad  0
+         285 ms  mouse up
+         302 ms  foreground before Zed::Window 524590
+         302 ms  panel [524590 376x232]
+         349 ms  steal
+         354 ms  foreground notepad Notepad 458780
+         364 ms  panel [524590 376x576]
+         369 ms  stolen -> Zed::Window
+         381 ms  panel none
+FAIL speed : click outside then closes
+FAIL speed : focus stolen after 300 ms, panel stays
+           0 ms  foreground notepad Notepad 458780
+           0 ms  panel none
+         202 ms  mouse down 671,744
+         226 ms  foreground notepad  0
+         274 ms  mouse up
+         289 ms  foreground before Zed::Window 590126
+         290 ms  panel [590126 376x232]
+         307 ms  panel [590126 376x576]
+         576 ms  steal
+         587 ms  stolen -> Notepad
+         592 ms  foreground notepad Notepad 458780
+         592 ms  panel none
+FAIL speed : click outside then closes
+FAIL speed : focus stolen after 700 ms, panel stays
+           0 ms  foreground notepad Notepad 458780
+           0 ms  panel none
+         206 ms  mouse down 671,744
+         238 ms  foreground notepad  0
+         284 ms  mouse up
+         302 ms  foreground before Zed::Window 655662
+         302 ms  panel [655662 376x576]
+         985 ms  steal
+         997 ms  stolen -> Notepad
+        1001 ms  foreground notepad Notepad 458780
+        1001 ms  panel none
+FAIL speed : click outside then closes
+PASS speed : focus taken after 1600 ms, panel closes
+           0 ms  foreground notepad Notepad 458780
+           0 ms  panel none
+         212 ms  mouse down 671,744
+         244 ms  foreground notepad  0
+         290 ms  mouse up
+         307 ms  foreground before Zed::Window 721198
+         307 ms  panel [721198 376x232]
+         310 ms  panel [721198 376x576]
+        1891 ms  steal
+        1899 ms  foreground notepad Notepad 458780
+        1900 ms  panel none
+        1903 ms  stolen -> Notepad
+PASS app still running
+RESULT: FAIL
