@@ -587,6 +587,8 @@ pub fn info_bar(t: Theme, glyph: Glyph, title: &str, message: impl Into<String>)
 pub enum ButtonKind {
     /// 一般按鈕（白底／灰底＋細邊框）。
     Standard,
+    /// 頁面上最主要的動作（強調色），例如「立即更新」。
+    Primary,
     /// 危險操作（紅色），例如「確認執行？」「刪除」。
     Danger,
 }
@@ -614,6 +616,10 @@ pub fn button(t: Theme, label: impl Into<String>, kind: ButtonKind) -> Div {
             .border_color(t.control_border)
             .text_color(t.text)
             .hover(move |s| s.bg(t.control_hover)),
+        ButtonKind::Primary => base
+            .bg(t.accent)
+            .text_color(t.on_accent)
+            .hover(|s| s.opacity(0.9)),
         ButtonKind::Danger => base
             .bg(t.danger)
             .text_color(t.on_danger)
@@ -769,6 +775,17 @@ pub fn slider_track(t: Theme, fraction: f32, enabled: bool) -> Div {
                         .child(div().size(px(12.)).rounded_full().bg(fill)),
                 ),
         )
+}
+
+/// 進度條（4px，填滿部分是強調色）。
+pub fn progress_bar(t: Theme, fraction: f32) -> Div {
+    div().h(px(4.)).w_full().rounded_full().bg(t.divider).child(
+        div()
+            .h_full()
+            .w(relative(fraction.clamp(0.0, 1.0)))
+            .rounded_full()
+            .bg(t.accent),
+    )
 }
 
 /// 程式圖示：彩色圓角方塊＋程式名稱第一個字（跟音量面板一樣的顏色）。

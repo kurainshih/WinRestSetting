@@ -81,6 +81,8 @@ pub enum TrayCommand {
     ShowWindow,
     /// 顯示主視窗並切到「網路」頁（網路面板的齒輪）。
     ShowNetwork,
+    /// 顯示主視窗並切到「關於」頁（右鍵選單）。
+    ShowAbout,
     /// 結束程式。
     Quit,
     /// 匣執行緒改了系統狀態（快捷鍵／選單），主視窗與面板重新讀取。
@@ -92,6 +94,8 @@ pub enum TrayCommand {
     SettingsChanged,
     /// 開機啟動狀態改變（由匣選單切換時），主視窗同步按鈕狀態。
     StartupChanged(bool),
+    /// 檢查新版或更新的進度變了，「關於」頁要重畫。
+    UpdateChanged,
     /// 顯示在狀態列的訊息。
     Status(String),
     /// Windows 選用功能狀態查詢完成（背景執行緒送回，feature id → 是否啟用）。
@@ -105,6 +109,8 @@ pub enum TrayRequest {
     SyncStartupCheckbox(bool),
     /// 同步「工作列網速」的勾選狀態（由主視窗切換時；設定檔與網速執行緒由主視窗處理）。
     SyncNetSpeedCheckbox(bool),
+    /// 跟選單的「離開」一樣：拿掉匣圖示，再結束整個程式（換上新版時用）。
+    Quit,
     /// 關閉匣執行緒（程式結束前）。
     Shutdown,
 }
@@ -493,6 +499,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         &net_speed_items[0],
         &startup_items[0],
         &PredefinedMenuItem::separator(),
+        &MenuItem::with_id("about-v", "關於…", true, None),
         &MenuItem::with_id("quit-v", "離開", true, None),
     ]);
     let _ = display_menu.append_items(&[
@@ -507,6 +514,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         &net_speed_items[1],
         &startup_items[1],
         &PredefinedMenuItem::separator(),
+        &MenuItem::with_id("about-d", "關於…", true, None),
         &MenuItem::with_id("quit-d", "離開", true, None),
     ]);
 
@@ -517,6 +525,7 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
         &MenuItem::with_id("show-n", "設定…", true, None),
         &net_speed_items[2],
         &PredefinedMenuItem::separator(),
+        &MenuItem::with_id("about-n", "關於…", true, None),
         &MenuItem::with_id("quit-n", "離開", true, None),
     ]);
 
@@ -753,6 +762,9 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
                 "show-v" | "show-d" | "show-n" => {
                     let _ = cmd_tx.send(TrayCommand::ShowWindow);
                 }
+                "about-v" | "about-d" | "about-n" => {
+                    let _ = cmd_tx.send(TrayCommand::ShowAbout);
+                }
                 "view-v" | "view-d" | "view-n" => {
                     if let Err(e) = crate::viewer::launch() {
                         let _ = cmd_tx.send(TrayCommand::Status(e));
@@ -809,21 +821,19 @@ fn tray_thread(cmd_tx: mpsc::Sender<TrayCommand>, req_rx: mpsc::Receiver<TrayReq
                 apply_hotkey(*action, &cmd_tx);
             }
         }
-        if quit_requested {
-            break;
-        }
         let mut shutdown = false;
         while let Ok(req) = req_rx.try_recv() {
             match req {
                 TrayRequest::SyncStartupCheckbox(enabled) => set_startup_checks(enabled),
                 TrayRequest::SyncNetSpeedCheckbox(enabled) => set_net_speed_checks(enabled),
+                TrayRequest::Quit => quit_requested = true,
                 TrayRequest::Shutdown => {
                     shutdown = true;
                     break;
                 }
             }
         }
-        if shutdown {
+        if shutdown || quit_requested {
             break;
         }
         let now = Instant::now();
