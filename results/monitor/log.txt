@@ -1,0 +1,13 @@
+display {X=0,Y=0,Width=1024,Height=768}  Microsoft Windows Server 2025 Datacenter
+PASS 流量監看的 helper 啟動了
+PASS 監看中按得到更新
+PASS 舊版自己結束
+PASS 舊的 helper 也結束
+PASS 新版啟動
+PASS 舊檔刪除
+--- server.log
+ok api.github.com "GET /repos/kurainshih/WinRestSetting/releases/latest HTTP/1.1" 200 -
+ok github.com "GET /kurainshih/WinRestSetting/releases/download/v0.19.0/WinRestSetting-v0.19.0-windows-x64.exe HTTP/1.1" 302 -
+ok api.github.com "GET /cdn/file HTTP/1.1" 200 -
+ok api.github.com "GET /repos/kurainshih/WinRestSetting/releases/latest HTTP/1.1" 200 -
+RESULT: PASS
