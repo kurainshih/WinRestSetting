@@ -5,39 +5,31 @@ on:
 permissions:
   contents: write
 jobs:
-  build:
+  drive:
     runs-on: windows-latest
     timeout-minutes: 40
-    strategy: { matrix: { which: [before, after] } }
-    env:
-      CARGO_PROFILE_RELEASE_LTO: "off"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - shell: bash
-        run: |
-          if [ ${{ matrix.which }} = after ]; then git apply tmp/fix.patch; fi
-          cargo build --release --target x86_64-pc-windows-msvc
-          mkdir bin && cp target/x86_64-pc-windows-msvc/release/win-rest-setting.exe bin/${{ matrix.which }}.exe
-      - uses: actions/upload-artifact@v4
-        with: { name: "bin-${{ matrix.which }}", path: bin, retention-days: 1 }
-  drive:
-    needs: build
-    runs-on: windows-latest
-    timeout-minutes: 25
+    env: { GH_TOKEN: "${{ github.token }}" }
     strategy:
       fail-fast: false
-      matrix: { which: [after, before], suite: [open, close, tray, steal, cold] }
+      matrix: { suite: [update, open, close, tray] }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: "bin-${{ matrix.which }}", path: bin }
+      - shell: bash
+        run: |
+          mkdir bin shots
+          if [ ${{ matrix.suite }} = update ]; then
+            gh release download v0.18.0 -R "$GITHUB_REPOSITORY" -p '*.exe' -O bin/old.exe
+          else
+            for i in $(seq 1 80); do gh release download v0.18.1 -R "$GITHUB_REPOSITORY" -p '*.exe' -O bin/after.exe --clobber && break; sleep 15; done
+          fi
+          sha256sum bin/*
       - shell: pwsh
-        run: New-Item -ItemType Directory -Force shots | Out-Null; ./tmp/focus.ps1 -exe "$pwd\bin\${{ matrix.which }}.exe" -out "$pwd\shots" -suite ${{ matrix.suite }} *>&1 | Tee-Object shots\log.txt
+        run: |
+          if('${{ matrix.suite }}' -eq 'update'){ ./tmp/drive.ps1 -suite released -bin "$pwd\bin" -out "$pwd\shots" *>&1 | Tee-Object shots\log.txt }
+          else { ./tmp/focus.ps1 -exe "$pwd\bin\after.exe" -out "$pwd\shots" -suite ${{ matrix.suite }} *>&1 | Tee-Object shots\log.txt }
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: "shots-focus-${{ matrix.which }}-${{ matrix.suite }}", path: shots, retention-days: 1 }
+        with: { name: "shots-v0181-${{ matrix.suite }}", path: shots, retention-days: 1 }
   collect:
     needs: drive
     if: always()
@@ -49,4 +41,4 @@ jobs:
       - run: |
           git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
           mkdir -p results && for d in got/shots-*; do rm -rf "results/${d#got/shots-}"; mv "$d" "results/${d#got/shots-}"; done
-          git add -f results && git commit -qm "tmp: results focus" -- results && git push -q origin HEAD:tmp/verify-windows
+          git add -f results && git commit -qm "tmp: results v0.18.1" -- results && git push -q origin HEAD:tmp/verify-windows
