@@ -12,16 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --target x86_64-pc-windows-msvc -- --skip stub_switches_default_device
-  size:
-    runs-on: windows-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release --target x86_64-pc-windows-msvc
-      - shell: pwsh
-        run: '"exe size $((Get-Item target\x86_64-pc-windows-msvc\release\win-rest-setting.exe).Length)"'
-  viewer:
+  build:
     runs-on: windows-latest
     timeout-minutes: 40
     env:
@@ -30,13 +21,42 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: python tmp/harness.py
-      - run: cargo build --release --target x86_64-pc-windows-msvc
-      - shell: pwsh
-        run: ./tmp/drive.ps1 -exe "$pwd\target\x86_64-pc-windows-msvc\release\win-rest-setting.exe" -out "$pwd\shots" -pics "$pwd\tmp\pics" *>&1 | Tee-Object shots.txt
-      - if: always()
-        shell: bash
+      - shell: bash
         run: |
+          mkdir bin
+          for pair in old:0.18.0 new:0.19.0 older:0.16.9; do
+            sed -i "0,/^version = .*/s//version = \"${pair#*:}\"/" Cargo.toml
+            cargo build --release --target x86_64-pc-windows-msvc
+            cp target/x86_64-pc-windows-msvc/release/win-rest-setting.exe bin/${pair%%:*}.exe
+          done
+          ls -l bin
+      - uses: actions/upload-artifact@v4
+        with: { name: bin, path: bin, retention-days: 1 }
+  drive:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { suite: [flow, failures, real] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: bin, path: bin }
+      - shell: pwsh
+        run: New-Item -ItemType Directory -Force shots | Out-Null; ./tmp/drive.ps1 -suite ${{ matrix.suite }} -bin "$pwd\bin" -out "$pwd\shots" *>&1 | Tee-Object shots\log.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "shots-${{ matrix.suite }}", path: shots, retention-days: 1 }
+  collect:
+    needs: drive
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "shots-*", path: got }
+      - run: |
           git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
-          rm -rf results && mkdir -p results/viewer && cp shots/*.png shots.txt results/viewer/
-          git add -f results && git commit -qm "tmp: results viewer" -- results && git push -q origin HEAD:tmp/verify-windows
+          rm -rf results && mkdir results && for d in got/shots-*; do mv "$d" "results/${d#got/shots-}"; done
+          git add -f results && git commit -qm "tmp: results updater" -- results && git push -q origin HEAD:tmp/verify-windows

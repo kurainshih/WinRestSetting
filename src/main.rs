@@ -1,4 +1,4 @@
-//! WinRestSetting v0.16.0
+//! WinRestSetting v0.17.0
 //!
 //! 純 Rust 的 Windows 設定工具：
 //! - 音量：逐程式音量與主音量，參考 EarTrumpet（Windows Core Audio API）
@@ -34,6 +34,7 @@
 //! v0.15：喇叭、太陽按鈕接在工作列網速旁邊；網路面板看各軟體流量、限速、斷網（`netcontrol.rs`）。
 //! v0.16：設定視窗的「網路」頁（`ui/network.rs`），跟網路面板共用 `traffic.rs`。
 //! v0.17：看圖視窗（`viewer.rs`，核心改自 ViewRS），`--view [路徑]` 在自己的程序裡跑。
+//! v0.18：「關於」頁檢查新版並直接更新（`update.rs`、`ui/about.rs`）。
 
 // 正式版是 GUI 程式，不要多一個黑色命令列視窗；debug 版保留主控台方便看 log。
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -45,6 +46,7 @@ mod display;
 mod elevate;
 mod fluent;
 mod flyout;
+mod http;
 mod icons;
 mod netcontrol;
 mod netspeed;
@@ -64,6 +66,7 @@ mod tools;
 mod traffic;
 mod tray;
 mod ui;
+mod update;
 mod usbpower;
 mod viewer;
 
@@ -255,8 +258,16 @@ fn main() {
         return;
     }
 
-    // 提權 helper 模式：執行指定的最佳化操作後即結束，不開 UI。
     let args: Vec<String> = std::env::args().collect();
+
+    // 直接更新：舊版換檔之前先試跑新版，看它跑不跑得起來。
+    if args.get(1).is_some_and(|arg| arg == update::CHECK_ARG) {
+        std::process::exit(update::self_check_exit_code(
+            args.get(2).map(String::as_str),
+        ));
+    }
+
+    // 提權 helper 模式：執行指定的最佳化操作後即結束，不開 UI。
     if args.len() >= 2 && args[1].starts_with("--optimize-") {
         std::process::exit(run_optimize_cli(&args[1..]));
     }
@@ -288,6 +299,11 @@ fn main() {
     #[cfg(windows)]
     if args.len() >= 3 && args[1] == "--netctl" {
         std::process::exit(netcontrol::run_helper(&args[2..]));
+    }
+
+    // 剛換上新版：等舊版結束，不然會被下面的檢查當成重複執行。
+    if args.get(1).is_some_and(|arg| arg == update::RESTART_ARG) {
+        update::wait_for_exit(args.get(2).map(String::as_str));
     }
 
     // 只允許一份在跑：開機啟動後又手動點兩下，會變成兩組匣圖示、兩個背景引擎互搶設定。
@@ -331,6 +347,12 @@ fn main() {
                 // 點喇叭／太陽圖示開面板，右鍵選單「設定…」開主視窗。
                 // 但音量／亮度要套用上次的設定（原本由主視窗啟動時做）。
                 ui::apply_saved_settings(cmd_tx.clone());
+                // 剛更新完：打開「關於」頁讓使用者看到結果，不然程式只是靜靜回到工作列。
+                if update::finish() {
+                    let page = Some(ui::Tab::About);
+                    show_main_window(cx, &main, page, req_tx.clone(), cmd_tx.clone());
+                    cx.activate(true);
+                }
             } else {
                 // 其他平台沒有系統匣（開發預覽）：直接開主視窗。
                 show_main_window(cx, &main, None, req_tx.clone(), cmd_tx.clone());
@@ -381,9 +403,14 @@ fn main() {
                             let cmd_tx = cmd_tx.clone();
                             cx.update(|cx| flyout::show(cx, &flyouts, kind, anchor, cmd_tx));
                         }
-                        TrayCommand::ShowWindow | TrayCommand::ShowNetwork => {
-                            let page =
-                                matches!(cmd, TrayCommand::ShowNetwork).then_some(ui::Tab::Network);
+                        TrayCommand::ShowWindow
+                        | TrayCommand::ShowNetwork
+                        | TrayCommand::ShowAbout => {
+                            let page = match cmd {
+                                TrayCommand::ShowNetwork => Some(ui::Tab::Network),
+                                TrayCommand::ShowAbout => Some(ui::Tab::About),
+                                _ => None,
+                            };
                             let (req_tx, cmd_tx) = (req_tx.clone(), cmd_tx.clone());
                             cx.update(|cx| {
                                 flyout::close(cx, &flyouts);
@@ -401,6 +428,7 @@ fn main() {
                         TrayCommand::SettingsChanged => {
                             with_main(cx, &main, |app| app.reload_settings());
                         }
+                        TrayCommand::UpdateChanged => with_main(cx, &main, |_| {}),
                         TrayCommand::StartupChanged(enabled) => {
                             with_main(cx, &main, |app| app.set_startup_enabled(enabled));
                         }
