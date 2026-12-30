@@ -5,13 +5,6 @@ on:
 permissions:
   contents: write
 jobs:
-  test:
-    runs-on: windows-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --target x86_64-pc-windows-msvc -- --skip stub_switches_default_device
   build:
     runs-on: windows-latest
     timeout-minutes: 40
@@ -24,7 +17,7 @@ jobs:
       - shell: bash
         run: |
           mkdir bin
-          for pair in old:0.18.0 new:0.19.0 older:0.16.9; do
+          for pair in old:0.17.9; do
             sed -i "0,/^version = .*/s//version = \"${pair#*:}\"/" Cargo.toml
             cargo build --release --target x86_64-pc-windows-msvc
             cp target/x86_64-pc-windows-msvc/release/win-rest-setting.exe bin/${pair%%:*}.exe
@@ -35,10 +28,11 @@ jobs:
   drive:
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
+    env: { GH_TOKEN: "${{ github.token }}" }
     strategy:
       fail-fast: false
-      matrix: { suite: [flow, failures, monitor, real] }
+      matrix: { suite: [released] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -58,5 +52,5 @@ jobs:
         with: { pattern: "shots-*", path: got }
       - run: |
           git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
-          rm -rf results && mkdir results && for d in got/shots-*; do mv "$d" "results/${d#got/shots-}"; done
+          mkdir -p results && for d in got/shots-*; do rm -rf "results/${d#got/shots-}"; mv "$d" "results/${d#got/shots-}"; done
           git add -f results && git commit -qm "tmp: results updater" -- results && git push -q origin HEAD:tmp/verify-windows

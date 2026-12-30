@@ -114,6 +114,18 @@ if($suite -eq 'monitor'){
   Check '舊版自己結束' (Until 40 { $p.HasExited }); Check '舊的 helper 也結束' (Until 10 { -not (Get-CimInstance Win32_Process | ? { $_.CommandLine -like '*--netctl*' }) }); Start-Sleep 4; Shot 'm4-updated'
   Check '新版啟動' ((Mains).Count -eq 1 -and (Sha $exe) -eq (Sha "$bin\new.exe")); Check '舊檔刪除' (Until 25 { @(Get-ChildItem $dir).Count -eq 1 })
 }
+if($suite -eq 'released'){
+  '--- 真的 GitHub：測試版 0.17.9 更新到公開發布的 v0.18.0'
+  $latest=$null; [void](Until 1200 { $script:latest=try{ Invoke-RestMethod 'https://api.github.com/repos/kurainshih/WinRestSetting/releases/latest' -Headers @{Authorization="Bearer $env:GH_TOKEN"} }catch{$null}; if($script:latest.tag_name -eq 'v0.18.0' -and $script:latest.assets.Count){$true}else{Start-Sleep 15; $false} })
+  "latest $($latest.tag_name) $($latest.assets[0].name) $($latest.assets[0].size) $($latest.assets[0].digest)"
+  Setup 'WinRestSetting-v0.17.9-windows-x64.exe'; Set-ItemProperty $run WinRestSetting "`"$exe`""; Launch; About
+  Check '找到 v0.18.0' (ClickUpdate 'p1-available'); Check '舊版自己結束' (Until 90 { $p.HasExited })
+  Check '正式版以 WinRestSetting.exe 啟動' (Until 20 { (Mains).ExecutablePath -eq "$dir\WinRestSetting.exe" }); Start-Sleep 5; Shot 'p2-updated'
+  Check '內容跟 GitHub 的檢查碼一樣' ("sha256:$((Sha "$dir\WinRestSetting.exe").ToLower())" -eq $latest.assets[0].digest)
+  Check '開機啟動指到新檔' ((Get-ItemProperty $run).WinRestSetting -eq "`"$dir\WinRestSetting.exe`"")
+  Check '舊檔自動刪除' (Until 25 { @(Get-ChildItem $dir).Count -eq 1 }); Check '更新紀錄清掉了' (Until 5 { -not (Test-Path "$state\update.json") })
+  StopAll; $exe="$dir\WinRestSetting.exe"; $before=Sha $exe; Launch; About; Start-Sleep 4; Shot 'p3-released-about'; Still '正式版重新打開'
+}
 if($suite -eq 'real'){
   '--- 真的 GitHub：0.18.0 應該是最新版'
   Setup 'WinRestSetting.exe'; Launch; About; Start-Sleep 5; Shot 'r1-up-to-date'; Still '已是最新'
